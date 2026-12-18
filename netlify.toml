@@ -1,0 +1,8 @@
+# Netlify: set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY under
+# Site configuration > Environment variables, then deploy.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"

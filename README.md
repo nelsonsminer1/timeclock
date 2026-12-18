@@ -1,0 +1,270 @@
+# Time Clock
+
+An employee time clock for a wall-mounted tablet. Employees clock in and out with a 4-digit PIN. Every other week the app totals everyone's hours (regular and overtime), writes them to a Google Sheet and emails you a CSV and a PDF.
+
+- **Kiosk:** a big live clock and date. Employees type their PIN, or tap their name and then type it. One big **Clock In** / **Clock Out** button, then a confirmation with their name and the time for 3 seconds.
+- **Keeps working when the Wi-Fi drops.** Punches are saved on the tablet and sent when the connection is back. Nothing is lost or counted twice.
+- **Optional photo** on each punch, to discourage buddy punching. You can turn it on or off.
+- **Admin** sits behind a separate admin PIN:
+  - add, edit and deactivate employees and their PINs
+  - see who's clocked in right now
+  - fix missed punches, with an **edit log** of who changed what and why
+  - set the biweekly pay period and the time zone
+- **Automatic biweekly report:**
+  - hours per employee: week 1, week 2, regular, overtime (over 40 per workweek) and total
+  - written to a new Google Sheet tab per pay period, and emailed to you as CSV and PDF
+  - also available any time from **Run report now**
+- **Overnight shifts** are counted correctly. **Forgotten clock-outs** are flagged for you to fix; the app never guesses them.
+
+It runs on free tiers: Supabase (database and the scheduled report), GitHub Pages or Netlify (the app), Resend (email) and Google Sheets.
+
+![Kiosk home screen](docs/kiosk-home.png)
+
+| Clock in | Report preview |
+|---|---|
+| ![Clock in](docs/kiosk-clock-in.png) | ![Report](docs/admin-reports.png) |
+
+---
+
+## How it fits together
+
+```
+ Wall tablet (this app, installed as a PWA)
+   │  sign-in once as the "kiosk" user; PINs checked on the tablet
+   │  punches queued on the tablet, sent when online
+   ▼
+ Supabase
+   ├─ Postgres: employees, punches (UTC), edit log, settings
+   │   └─ every read/write goes through database functions that check
+   │      the kiosk sign-in, and the admin PIN for admin actions
+   ├─ Storage: punch photos (private)
+   └─ Edge Function "pay-report", called every morning by pg_cron
+        └─ when a pay period has just ended: Google Sheet tab + email (CSV, PDF)
+```
+
+## Setup, step by step
+
+Plan on about an hour. You'll need a computer for setup, and the tablet at the end.
+
+### 1. Create the Supabase project
+
+1. Go to [supabase.com](https://supabase.com), sign up (free) and click **New project**. Pick a name like `timeclock` and a region near your office. Save the database password somewhere safe.
+2. When it's ready, open **Project Settings → Data API** (or **API**) and copy the **Project URL**, which looks like `https://abcd1234.supabase.co`.
+3. Open **Project Settings → API Keys** and copy the **publishable** key (`sb_publishable_…`). The **anon** key under "Legacy API keys" also works.
+   Both values are meant to be public: on their own they can't read or change anything. **Never** copy the `secret` or `service_role` key into the app.
+4. Turn off public sign-ups: **Authentication → Sign In / Providers → Allow new users to sign up → off**. Only you create accounts.
+
+### 2. Create the database
+
+1. Open **SQL Editor → New query**.
+2. Open [`supabase/migrations/20261218000000_timeclock.sql`](supabase/migrations/20261218000000_timeclock.sql) from this repository, copy **all** of it, paste it into the editor and click **Run**. You should see "Success. No rows returned."
+
+This creates the tables, the photo bucket and the functions the app uses. It's safe to run again.
+
+### 3. Create the tablet's sign-in
+
+The tablet signs in once with its own account, so nobody else can use your database.
+
+1. Go to **Authentication → Users → Add user → Create new user**.
+   - Email: something like `kiosk@yourcompany.com`. It doesn't have to be a real mailbox.
+   - Password: a long random one. Write it down; you type it once on the tablet.
+   - Tick **Auto Confirm User**.
+2. In **SQL Editor**, run this with your kiosk email:
+
+   ```sql
+   insert into public.kiosk_users (user_id)
+   select id from auth.users where email = 'kiosk@yourcompany.com'
+   on conflict do nothing;
+   ```
+
+More tablets can share the same kiosk account.
+
+### 4. Put the app online for free (GitHub Pages)
+
+1. Put this code in a GitHub repository (public repositories get free Pages).
+2. In the repository, open **Settings → Secrets and variables → Actions → Variables** and add two **repository variables**:
+   - `VITE_SUPABASE_URL`: your Project URL from step 1
+   - `VITE_SUPABASE_ANON_KEY`: your publishable (or anon) key from step 1
+3. Open **Settings → Pages** and set **Source** to **GitHub Actions**.
+4. Open **Actions → Test and deploy to GitHub Pages → Run workflow** (it also runs on every push to `main`). After a couple of minutes your app is at `https://<your-username>.github.io/<repository-name>/`.
+
+<details>
+<summary>Netlify instead</summary>
+
+Netlify → **Add new site → Import an existing project**, pick the repository, and add the two variables under **Site configuration → Environment variables**. Build settings come from `netlify.toml`. Deploy.
+</details>
+
+### 5. Deploy the report function
+
+The build in step 4 also makes `pay-report.js`: the whole function in one file, ready to paste.
+
+**Option A: in the dashboard (nothing to install)**
+
+1. Open `https://<your-username>.github.io/<repository-name>/pay-report.js` in your browser, select all and copy.
+2. In Supabase, go to **Edge Functions → Deploy a new function → Via Editor**. Name it exactly `pay-report`, replace the sample code with what you copied, and click **Deploy**.
+3. Open the function's **Details** (or settings) and turn **off** "Verify JWT" / "Enforce JWT verification". The function checks its own secret instead.
+
+**Option B: with the Supabase CLI** (needs Node.js on your computer)
+
+```bash
+npx supabase login
+npx supabase link --project-ref <your-project-ref>
+npx supabase functions deploy pay-report --no-verify-jwt --use-api
+```
+
+### 6. Connect Google Sheets
+
+The report writes to a sheet through a Google *service account*: a robot user that only sees the sheets you share with it.
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com) and create a project (top bar → project picker → **New project**), e.g. `timeclock`.
+2. **APIs & Services → Library**, search for **Google Sheets API**, and click **Enable**.
+3. **IAM & Admin → Service Accounts → Create service account**. Name it `timeclock` and click **Done**. You don't need to give it roles.
+4. Click the new service account → **Keys → Add key → Create new key → JSON**. A `.json` file downloads. Keep it private.
+5. Create a Google Sheet (e.g. "Payroll hours"). Click **Share**, paste the service account's email (`timeclock@<project>.iam.gserviceaccount.com`, also in the JSON as `client_email`), choose **Editor**, untick "Notify", and share.
+6. In Supabase, go to **Edge Functions → Secrets** and add:
+   - Name `GOOGLE_SERVICE_ACCOUNT`; value: open the JSON file in a text editor and paste **the whole thing**.
+7. Later, in the kiosk's **Admin → Settings**, paste the sheet's link into **Google Sheet**.
+
+Each pay period gets its own tab, named like `2026-12-14 to 2026-12-27`. Running a report again for the same period replaces that tab.
+
+> If Google says "Service account key creation is disabled", your Google Workspace has a policy against keys. A personal Gmail account doesn't, or ask your Workspace admin.
+
+### 7. Connect email (Resend)
+
+1. Sign up at [resend.com](https://resend.com) (free: 3,000 emails a month) **with the email address that should receive the reports**.
+2. **API Keys → Create API key** (sending access is enough) and copy it.
+3. In Supabase **Edge Functions → Secrets**, add `RESEND_API_KEY` with that key.
+4. Later, in **Admin → Settings**, enter that same address under **Send the report to**.
+
+Until you verify a domain in Resend, it only delivers to the address you signed up with, sent from `onboarding@resend.dev`. That's fine for "email me". To send to other people or from your own address, verify your domain in Resend, then add the secret `REPORT_FROM`, e.g. `Time Clock <timeclock@yourcompany.com>`.
+
+### 8. Schedule the biweekly report
+
+1. Open [`supabase/schedule.sql`](supabase/schedule.sql), change the line marked `EDIT` to your Project URL, paste the whole file into **SQL Editor** and **Run**.
+2. It prints a random value under **copy this into CRON_SECRET**. In **Edge Functions → Secrets**, add `CRON_SECRET` with that value.
+
+The function is now called every morning at 11:15 UTC (6:15 AM Eastern in winter, 7:15 AM in summer). On the morning after a pay period ends, it sends that period's report. On other days it does nothing. If the sheet or the email fails, the next morning retries only the part that failed. Running it the morning after (not at midnight) lets overnight shifts finish first.
+
+Your Edge Function secrets should now be: `GOOGLE_SERVICE_ACCOUNT`, `RESEND_API_KEY`, `CRON_SECRET` (and optionally `REPORT_FROM`). `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided automatically.
+
+### 9. Set up the tablet
+
+1. On the tablet, open your app address from step 4: **Safari** on iPad, **Chrome** on Android.
+2. Install it as an app:
+   - **iPad:** Share button → **Add to Home Screen** → Add.
+   - **Android:** ⋮ menu → **Install app** (or **Add to Home screen**).
+3. Open **Time Clock** from the home screen and sign in with the kiosk email and password from step 3. It stays signed in.
+4. Tap **Admin** (top right) and create your admin PIN. Use 6–8 digits, not the same as any employee PIN.
+5. **Admin → Settings:**
+   - **Time zone:** America/New_York.
+   - **Pay period start date:** the first day of your current pay period, e.g. the Monday it began. Every period is 14 days from there. The screen shows the current period and when its report goes out.
+   - **Send the report to** and **Google Sheet** (steps 6 and 7).
+   - **Take a photo on each punch:** on or off. When you turn it on, allow camera access on the tablet when asked.
+   - Save.
+6. **Admin → Employees → Add employee** for each person, with a 4-digit PIN. Tell each person their PIN in person.
+7. **Admin → Reports → Current period so far → Run report now** to check that the sheet tab and the email arrive.
+8. Tap **Lock**. The clock is ready.
+
+### 10. Lock the tablet into the app (kiosk mode)
+
+**iPad (Guided Access)**
+
+1. **Settings → Display & Brightness → Auto-Lock → Never**, so the screen stays on.
+2. **Settings → Accessibility → Guided Access →** turn it on.
+   - **Passcode Settings → Set Guided Access Passcode.** Pick one only managers know.
+   - **Display Auto-Lock → Never.**
+3. Open Time Clock, then **triple-click the side button** (or the Home button on older iPads) → **Start**.
+4. To leave: triple-click and enter the Guided Access passcode.
+
+**Android (app pinning)**
+
+1. **Settings → Security** (on some phones **Security & privacy → More security settings**) → **App pinning** (or "Screen pinning") → on, and turn on **Ask for PIN before unpinning**.
+2. Keep the screen on: **Settings → Display → Screen timeout** to the longest. Or turn on **Developer options → Stay awake** (screen stays on while charging); open Developer options by tapping **Settings → About tablet → Build number** seven times.
+3. Open Time Clock → open **Recent apps** → tap the app's icon at the top of its card → **Pin**.
+4. To leave: hold **Back** and **Overview** together (or swipe up and hold), then enter the device PIN.
+
+Mount the tablet near the door at chest height, keep it plugged in, and make sure it's on the office Wi-Fi.
+
+---
+
+## Using it
+
+**Employees:** type your 4-digit PIN, or tap **Tap your name instead**, pick your name and type your PIN. Tap the big button. The screen confirms with your name and the time, then goes back after 3 seconds.
+
+**When the Wi-Fi is down,** the top bar shows **Offline** and how many punches are saved on the tablet. Clocking in and out works as usual. The tablet sends the punches as soon as it's back online. Admin needs a connection.
+
+**Forgot to clock out?** If a clock-in has been open longer than 16 hours (adjustable), the kiosk treats it as forgotten. The person sees **Clock In** again with a note that their manager will fix the missing clock-out. That shift is flagged in **Admin → Now** and in the report, and counts **0 hours until you fix it**.
+
+**Fixing punches:** **Admin → Punches**, pick the person and the pay period. Flagged shifts have an **Add clock-out** / **Add clock-in** button. Tap any time to edit or delete it. **Add missed punch** adds one anywhere. Every change needs a short reason and is written to the **Edit log** with your name. The log can't be edited.
+
+**Reports:** the report goes out by itself. If it flagged something, fix it, then **Admin → Reports → Last completed period → Run report now** to resend with corrected numbers. Its sheet tab is replaced.
+
+**Changing a PIN or deactivating someone:** **Admin → Employees → Edit**. Deactivated people can't clock in; their past hours stay in reports.
+
+**More admins:** **Admin → Settings → Admins → Add admin**. Each admin has their own PIN, so the edit log shows who did what.
+
+Admin locks itself after 3 minutes without a touch, or when the app is closed.
+
+## How hours are calculated
+
+- Punches are stored in UTC. Days, weeks and pay periods use the office time zone (America/New_York), including daylight-saving changes. A shift across the fall-back night is 9 real hours, not 8.
+- A pay period is 14 days from the start date you set: two 7-day workweeks that begin on the same weekday as the period.
+- **Overtime** is time over **40 hours in each workweek**, not over 80 for the period. 45 + 32 hours is 5 overtime and 72 regular.
+- **Overnight shifts** count as one shift. A shift that runs past a week boundary (or the end of the pay period) is split there, so each part counts in the week (and period) it was worked.
+- **Missed punches are never guessed.** These are flagged in **Needs review** in the report, the email and the admin screens:
+  - A clock-in followed by another clock-in, or left open past the limit, is a **missing clock-out**. It counts 0 hours until fixed.
+  - A clock-out with no clock-in before it is a **missing clock-in**. It counts 0.
+  - A complete shift over the limit is a **very long shift**. It is counted, but flagged so you can check it.
+  - Someone still clocked in when the report runs (e.g. working overnight at period end) is counted up to the end of the period and flagged.
+- Hours are rounded to hundredths once per workweek, so week 1 + week 2 = regular + overtime = total, exactly.
+
+These rules are tested in [`supabase/functions/_shared/hours.test.ts`](supabase/functions/_shared/hours.test.ts).
+
+## Security notes
+
+- The database is closed. Tables can't be read or written through the API, even by the tablet. The app can only call specific database functions. Each one checks that the caller is a registered kiosk account, and admin functions also need a live admin session.
+- **Admin PINs** are checked on the server (bcrypt) and never leave the database. Five wrong admin PINs in 10 minutes lock admin login for 10 minutes. Admin sessions expire after 15 idle minutes.
+- **Employee PINs** are checked on the tablet so clocking in works offline. The tablet keeps salted hashes, never the PINs. A 4-digit PIN deters casual cheating, which is what a time clock needs; photos help with the rest. Five wrong PINs in a row pause the keypad for 30 seconds.
+- Photos are private (signed links shown only in admin) and deleted after 90 days (set the secret `PHOTO_RETENTION_DAYS` to change this). Check your local rules on employee photos before turning them on.
+- The `service_role`/secret key is only used inside the Edge Function. It never goes in the app.
+- Supabase pauses free projects after about a week with no activity. A tablet that's on keeps it active. If the office is closed longer and the project pauses, restore it from the dashboard. The tablet keeps punches until it can send them.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| "Almost there… doesn't know which Supabase project" | The two variables from step 4 are missing or misspelled. Fix them and re-run the workflow. |
+| "That email and password didn't work" | Use the kiosk user from step 3, and make sure **Auto Confirm User** was ticked. |
+| "Register this kiosk account" | Run the SQL it shows (step 3.2), then tap **Check again**. |
+| Report: `Google sign-in failed` | The `GOOGLE_SERVICE_ACCOUNT` secret isn't the complete JSON file. Paste it again. |
+| Report: `…shared with the service account as Editor` | Share the sheet with the `client_email` from the JSON, as Editor, and check the link in Admin → Settings. |
+| Report: `Email failed (403) … testing emails` | Without a verified domain, Resend only sends to the address you signed up with. Use that address, or verify your domain. |
+| Report: `not set up: …` | The message says what's missing: a setting in Admin → Settings, or a function secret. |
+| "Could not reach the pay-report function" | Deploy the function (step 5) with the exact name `pay-report`. |
+| `Wrong or missing CRON_SECRET` in the function logs | The `CRON_SECRET` secret must match what `schedule.sql` printed. Re-run its last line to see it again. |
+| `No service key` | Add an Edge Function secret `SERVICE_ROLE_KEY` with your secret (service_role) key. |
+| No report arrived | **Admin → Reports → Recent runs** shows each run. Supabase → **Integrations → Cron** shows the daily job and its runs. Make sure the pay period start date is set. |
+| The camera doesn't start | Allow camera access for the app (iPad: Settings → Safari → Camera, or the prompt). Punches still work without a photo. |
+| A punch "needs admin" | The server refused it (e.g. the tablet's clock was far off). **Admin → Now → This tablet** shows it, with Retry and Discard. |
+
+## For developers
+
+```bash
+npm install
+cp .env.example .env.local   # fill in your Supabase URL and key
+npm run dev                  # http://localhost:5173
+npm test                     # hours/overtime math, reports, PDF, Sheets/email clients, offline queue
+npm run test:db              # migration + database functions on a local Postgres (needs psql as superuser)
+npm run build                # app in dist/, plus dist/pay-report.js (the function bundled into one file)
+```
+
+| Path | What |
+|---|---|
+| `supabase/migrations/…_timeclock.sql` | Tables, access rules, kiosk and admin functions, photo bucket |
+| `supabase/schedule.sql` | Daily pg_cron job that calls the function |
+| `supabase/functions/_shared/` | Hours engine, pay periods, time zones, report (CSV/Sheet/email/PDF), Google and Resend clients. Shared by the app and the function. |
+| `supabase/functions/pay-report/index.ts` | The Edge Function |
+| `src/lib/` | Supabase calls, offline storage and sync queue, PIN checks, status |
+| `src/screens/Kiosk.tsx` | Clock, PIN pad, names, Clock In/Out, confirmation |
+| `src/admin/` | Now, Employees, Punches, Reports, Edit log, Settings |
+| `test-db/` | SQL tests and a minimal stand-in for Supabase's built-in schemas |

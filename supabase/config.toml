@@ -1,0 +1,6 @@
+# Only used if you deploy with the Supabase CLI (README step 5, option B).
+project_id = "timeclock"
+
+[functions.pay-report]
+# The function checks its own secrets (cron secret or admin session).
+verify_jwt = false

@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react';
+import { Button, ErrorText, Field } from './components/ui.tsx';
+import { friendly, isKiosk, supabase } from './lib/api.ts';
+import { KioskProvider, useKiosk } from './lib/kiosk.tsx';
+import { Kiosk } from './screens/Kiosk.tsx';
+
+export function App() {
+  if (!supabase) return <NotConfigured />;
+  return <Connected />;
+}
+
+function Connected() {
+  const [state, setState] = useState<'loading' | 'signed-out' | 'signed-in'>('loading');
+  useEffect(() => {
+    supabase!.auth.getSession().then(({ data }) => setState(data.session ? 'signed-in' : 'signed-out'));
+    const { data } = supabase!.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') setState('signed-out');
+      else if (session) setState('signed-in');
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  if (state === 'loading') return null;
+  if (state === 'signed-out') return <ConnectTablet onDone={() => setState('signed-in')} />;
+  return (
+    <KioskProvider>
+      <KioskOrSetup />
+    </KioskProvider>
+  );
+}
+
+function KioskOrSetup() {
+  const k = useKiosk();
+  if (!k.loaded) return null;
+  if (k.notKiosk) return <NotRegistered />;
+  return <Kiosk />;
+}
+
+function Page({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-full items-center justify-center px-safe py-10">
+      <div className="w-full max-w-lg">
+        <h1 className="mb-4 text-3xl font-bold">{title}</h1>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function NotConfigured() {
+  return (
+    <Page title="Almost there">
+      <p className="text-lg text-white/75">
+        This copy of the time clock doesn’t know which Supabase project to use. Set <code className="rounded bg-white/10 px-1">VITE_SUPABASE_URL</code> and{' '}
+        <code className="rounded bg-white/10 px-1">VITE_SUPABASE_ANON_KEY</code> and build again (README step 4).
+      </p>
+    </Page>
+  );
+}
+
+function ConnectTablet({ onDone }: { onDone: () => void }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const connect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const { error: authError } = await supabase!.auth.signInWithPassword({ email: email.trim(), password });
+    if (authError) {
+      setError(/fetch|network/i.test(authError.message) ? 'No internet connection.' : 'That email and password didn’t work. Use the kiosk user from README step 3.');
+      setBusy(false);
+      return;
+    }
+    try {
+      await isKiosk();
+    } catch (err) {
+      setError(friendly(err));
+    }
+    onDone();
+  };
+
+  return (
+    <Page title="Connect this tablet">
+      <p className="mb-6 text-lg text-white/75">Sign in once with the tablet’s kiosk account (README step 3). It stays signed in, even through Wi-Fi outages.</p>
+      <form className="space-y-4" onSubmit={connect}>
+        <Field label="Kiosk email">
+          <input className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </Field>
+        <Field label="Kiosk password">
+          <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </Field>
+        <ErrorText>{error}</ErrorText>
+        <Button variant="primary" type="submit" disabled={busy} className="w-full">
+          {busy ? 'Connecting…' : 'Connect'}
+        </Button>
+      </form>
+    </Page>
+  );
+}
+
+function NotRegistered() {
+  const k = useKiosk();
+  const [email, setEmail] = useState('');
+  useEffect(() => {
+    supabase!.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? 'kiosk@yourcompany.com'));
+  }, []);
+  return (
+    <Page title="Register this kiosk account">
+      <p className="mb-4 text-lg text-white/75">
+        The tablet signed in, but its account isn’t on the kiosk list yet. In Supabase, open <b>SQL Editor</b>, run this, then tap “Check again”:
+      </p>
+      <pre className="mb-6 overflow-x-auto rounded-xl bg-black/40 p-4 text-sm select-all">
+        {`insert into public.kiosk_users (user_id)\nselect id from auth.users where email = '${email}'\non conflict do nothing;`}
+      </pre>
+      <div className="flex gap-3">
+        <Button variant="primary" onClick={() => k.refresh()}>
+          Check again
+        </Button>
+        <Button variant="ghost" onClick={() => supabase!.auth.signOut()}>
+          Use a different account
+        </Button>
+      </div>
+    </Page>
+  );
+}
