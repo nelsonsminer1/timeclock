@@ -6,8 +6,8 @@ import { Employees } from './Employees.tsx';
 import { Log } from './Log.tsx';
 import { Now } from './Now.tsx';
 import { Punches } from './Punches.tsx';
-import { Reports } from './Reports.tsx';
 import { SettingsTab } from './SettingsTab.tsx';
+import { Timesheets } from './Timesheets.tsx';
 
 interface AdminState {
   token: string;
@@ -18,6 +18,9 @@ interface AdminState {
   /** Runs an admin call; if the session ended, locks admin. */
   run<T>(p: Promise<T>): Promise<T>;
   openPunches(employeeId: string): void;
+  /** A day in the pay period picked in Timesheets/Punches; null = current period. */
+  periodDate: string | null;
+  setPeriodDate(date: string): void;
   lock(): void;
 }
 
@@ -30,9 +33,9 @@ export function useAdmin(): AdminState {
 
 const TABS = [
   ['now', 'Now'],
-  ['employees', 'Employees'],
+  ['timesheets', 'Timesheets'],
   ['punches', 'Punches'],
-  ['reports', 'Reports'],
+  ['employees', 'Employees'],
   ['log', 'Edit log'],
   ['settings', 'Settings']
 ] as const;
@@ -46,6 +49,7 @@ export function Admin({ session, onLock }: { session: AdminSession; onLock: () =
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('now');
   const [punchesFor, setPunchesFor] = useState<string | null>(null);
+  const [periodDate, setPeriodDate] = useState<string | null>(null);
   const locked = useRef(false);
 
   // Keep `lock` stable: the kiosk state changes every sync, and admin screens
@@ -123,6 +127,8 @@ export function Admin({ session, onLock }: { session: AdminSession; onLock: () =
     reload,
     run,
     lock,
+    periodDate,
+    setPeriodDate,
     openPunches: (id) => {
       setPunchesFor(id);
       setTab('punches');
@@ -159,8 +165,8 @@ export function Admin({ session, onLock }: { session: AdminSession; onLock: () =
           {error && <ErrorText>{error}</ErrorText>}
           {tab === 'now' && <Now onGo={setTab} />}
           {tab === 'employees' && <Employees />}
-          {tab === 'punches' && <Punches initialEmployee={punchesFor} />}
-          {tab === 'reports' && <Reports />}
+          {tab === 'timesheets' && <Timesheets />}
+          {tab === 'punches' && <Punches key={punchesFor ?? ''} initialEmployee={punchesFor} />}
           {tab === 'log' && <Log />}
           {tab === 'settings' && <SettingsTab />}
         </main>

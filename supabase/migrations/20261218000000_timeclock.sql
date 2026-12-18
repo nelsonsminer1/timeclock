@@ -30,7 +30,6 @@ create table if not exists public.settings (
   max_shift_hours int not null default 16 check (max_shift_hours between 4 and 24),
   overtime_after_hours numeric(5,2) not null default 40,
   photos_enabled boolean not null default false,
-  report_email text,
   sheet_id text,
   updated_at timestamptz not null default now()
 );
@@ -108,7 +107,6 @@ create table if not exists public.report_runs (
   period_start date not null,
   period_end date not null,
   sheet_status text not null,
-  email_status text not null,
   admin_name text,
   summary jsonb
 );
@@ -504,7 +502,6 @@ begin
     period_anchor = case when p_settings ? 'period_anchor' then (p_settings->>'period_anchor')::date else old.period_anchor end,
     max_shift_hours = coalesce((p_settings->>'max_shift_hours')::int, old.max_shift_hours),
     photos_enabled = coalesce((p_settings->>'photos_enabled')::boolean, old.photos_enabled),
-    report_email = case when p_settings ? 'report_email' then nullif(btrim(p_settings->>'report_email'), '') else old.report_email end,
     sheet_id = case when p_settings ? 'sheet_id' then nullif(btrim(p_settings->>'sheet_id'), '') else old.sheet_id end,
     updated_at = now()
   where id = 1 returning * into s;

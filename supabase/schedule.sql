@@ -1,10 +1,12 @@
--- Runs the pay-report Edge Function every morning (README step 8).
+-- Optional: copies each pay period to your Google Sheet automatically and
+-- deletes old punch photos, by running the pay-report Edge Function every
+-- morning (README, optional step G3).
 -- Edit the one line marked EDIT, then paste the whole file into the Supabase
 -- SQL Editor and click Run. Safe to run again.
 --
--- The function itself decides whether a pay period has just ended, so the
--- report goes out once, the morning after each biweekly period, and a failed
--- part (sheet or email) is retried the next morning.
+-- The function itself decides whether a pay period has just ended, so each
+-- period is written once, the morning after it ends; if writing fails, it is
+-- tried again the next morning.
 
 create extension if not exists pg_cron;
 create extension if not exists pg_net;

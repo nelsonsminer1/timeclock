@@ -164,7 +164,6 @@ export interface Settings {
   max_shift_hours: number;
   overtime_after_hours: number;
   photos_enabled: boolean;
-  report_email: string | null;
   sheet_id: string | null;
   updated_at: string;
 }
@@ -195,17 +194,15 @@ export interface ReportRun {
   period_start: string;
   period_end: string;
   sheet_status: string;
-  email_status: string;
   admin_name: string | null;
   summary: { total: number; regular: number; overtime: number; review: number; employees: number; sheetUrl: string | null } | null;
 }
 
 export interface RunReportResult {
-  status: 'done' | 'partial' | 'failed' | 'skipped';
+  status: 'done' | 'failed' | 'skipped';
   message: string;
   period?: { start: string; end: string };
   sheet?: string;
-  email?: string;
   sheetUrl?: string | null;
 }
 
@@ -231,8 +228,9 @@ export const adminApi = {
     rpc<{ id: string }>('admin_save_admin', { p_token: token, p_id: id, p_name: name, p_pin: pin, p_active: active }),
   reportRuns: (token: string) => rpc<ReportRun[]>('admin_report_runs', { p_token: token }),
 
-  async runReport(token: string, which: 'last' | 'current'): Promise<RunReportResult> {
-    const { data, error } = await client().functions.invoke('pay-report', { body: { adminToken: token, which } });
+  /** Write one pay period (the one containing periodStart) to the Google Sheet. */
+  async sendToSheet(token: string, periodStart: string): Promise<RunReportResult> {
+    const { data, error } = await client().functions.invoke('pay-report', { body: { adminToken: token, periodStart } });
     if (error) {
       const ctx = (error as { context?: Response }).context;
       let msg = error.message;
@@ -240,7 +238,7 @@ export const adminApi = {
         const body = await ctx.json().catch(() => null);
         msg = body?.error ?? body?.message ?? msg;
       }
-      if (/Failed to send a request|fetch/i.test(msg)) msg = 'Could not reach the pay-report function. Is it deployed? (README step 5)';
+      if (/Failed to send a request|fetch/i.test(msg)) msg = 'Could not reach the pay-report function. Is it deployed? (README step G1)';
       throw new Error(msg);
     }
     return data as RunReportResult;

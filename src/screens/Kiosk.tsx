@@ -432,7 +432,7 @@ function AdminGate({ onCancel, onUnlock }: { onCancel: () => void; onUnlock: (s:
       <Centered>
         <div className="w-full max-w-md text-left">
           <h1 className="text-3xl font-bold">Create the admin PIN</h1>
-          <p className="mt-2 mb-6 text-white/70">This is the first time admin is opened on this system. The admin PIN unlocks employees, punches, reports and settings.</p>
+          <p className="mt-2 mb-6 text-white/70">This is the first time admin is opened on this system. The admin PIN unlocks employees, timesheets, punches and settings.</p>
           <div className="space-y-4">
             <Field label="Your name">
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />

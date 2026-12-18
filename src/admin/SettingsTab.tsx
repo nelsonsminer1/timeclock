@@ -19,7 +19,6 @@ export function SettingsTab() {
     period_anchor: s.period_anchor ?? '',
     max_shift_hours: s.max_shift_hours,
     photos_enabled: s.photos_enabled,
-    report_email: s.report_email ?? '',
     sheet_id: s.sheet_id ?? ''
   });
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +55,7 @@ export function SettingsTab() {
           <Field label="Company name">
             <input className="input" value={form.company_name} onChange={(e) => set('company_name', e.target.value)} />
           </Field>
-          <Field label="Time zone" hint="Clock display, pay period days and the report all use this zone. Times are stored in UTC.">
+          <Field label="Time zone" hint="The clock, pay period days and timesheets all use this zone. Times are stored in UTC.">
             <select className="input" value={form.time_zone} onChange={(e) => set('time_zone', e.target.value)}>
               {[...new Set([form.time_zone, ...ZONES])].map((z) => (
                 <option key={z} value={z}>
@@ -69,7 +68,7 @@ export function SettingsTab() {
             label="Pay period start date"
             hint={
               preview
-                ? `Pay periods are 2 weeks. The current one is ${formatDate(preview.start)} – ${formatDate(preview.end)}; its report goes out the morning of ${formatDate(addOne(preview.end))}.`
+                ? `Pay periods are 2 weeks. The current one is ${formatDate(preview.start)} – ${formatDate(preview.end)}.`
                 : 'Pick the first day of any biweekly pay period (for example, the Monday your current period started). Every period is 14 days from there.'
             }
           >
@@ -90,10 +89,10 @@ export function SettingsTab() {
             label="Take a photo on each punch"
             hint="Uses the tablet’s front camera to discourage buddy punching. Photos are kept 90 days."
           />
-          <Field label="Send the report to" hint="One or more email addresses, separated by commas.">
-            <input className="input" type="email" multiple value={form.report_email} onChange={(e) => set('report_email', e.target.value)} placeholder="you@yourcompany.com" />
-          </Field>
-          <Field label="Google Sheet (link or ID)" hint="Share the sheet with the service account email from README step 6 as Editor. Each pay period gets its own tab.">
+          <Field
+            label="Google Sheet (optional)"
+            hint="Leave this empty to keep timesheets on the tablet only. To also copy each pay period to a Google Sheet (one tab per period), follow the optional Google Sheet steps in the README and paste the sheet’s link here."
+          >
             <input className="input" value={form.sheet_id} onChange={(e) => set('sheet_id', e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
           </Field>
           <ErrorText>{error}</ErrorText>
@@ -109,12 +108,6 @@ export function SettingsTab() {
       <Tablet />
     </>
   );
-}
-
-function addOne(date: string): string {
-  const d = new Date(date + 'T12:00:00Z');
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
 }
 
 function Admins() {

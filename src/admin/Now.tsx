@@ -22,9 +22,7 @@ export function Now({ onGo }: { onGo: (t: AdminTab) => void }) {
   const rejected = kiosk.queue.filter((q) => q.rejected);
 
   const todo: { text: string; tab: AdminTab }[] = [];
-  if (!s.period_anchor) todo.push({ text: 'Set the pay period start date so reports know when each period ends.', tab: 'settings' });
-  if (!s.report_email) todo.push({ text: 'Add the email address that gets the pay-period report.', tab: 'settings' });
-  if (!s.sheet_id) todo.push({ text: 'Add the Google Sheet the report is written to.', tab: 'settings' });
+  if (!s.period_anchor) todo.push({ text: 'Set the pay period start date so timesheets know when each period starts and ends.', tab: 'settings' });
   if (active.length === 0) todo.push({ text: 'Add your employees and their PINs.', tab: 'employees' });
 
   return (

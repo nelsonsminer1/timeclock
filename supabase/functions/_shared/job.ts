@@ -1,30 +1,15 @@
-// The pay-report job: decide which pay period to report, build it, write the
-// Google Sheet tab and send the email. Everything that touches the outside
-// world comes in through `deps`, so the logic is tested without a network.
+// The pay-report job: decide which pay period to report, build it and write it
+// to a Google Sheet tab. Everything that touches the outside world comes in
+// through `deps`, so the logic is tested without a network.
 //
-// Scheduling: the Edge Function is called once a day. A scheduled run reports
-// the last completed pay period, once. If the sheet or the email failed, the
-// next day's run retries only the part that failed. "Run report now" always
-// runs.
+// Scheduling: the Edge Function is called once a day. A scheduled run writes
+// the last completed pay period, once. If writing failed, the next day's run
+// tries again. "Send to Google Sheet" in admin always runs, for any period.
 
 import type { Punch } from './hours.ts';
-import { currentPeriod, lastCompletedPeriod, type Period } from './period.ts';
-import {
-  buildReport,
-  emailHtml,
-  emailSubject,
-  emailText,
-  fileBase,
-  sheetHeaderRows,
-  sheetRows,
-  sheetTabName,
-  shiftsCsv,
-  summaryCsv,
-  summaryPdf,
-  type ReportEmployee
-} from './report.ts';
-import type { Attachment } from './email.ts';
-import { MS_DAY } from './time.ts';
+import { lastCompletedPeriod, periodForDate, type Period } from './period.ts';
+import { buildReport, sheetHeaderRows, sheetRows, sheetTabName, type ReportEmployee } from './report.ts';
+import { isDateString, MS_DAY } from './time.ts';
 
 export interface JobSettings {
   companyName: string;
@@ -32,13 +17,11 @@ export interface JobSettings {
   periodAnchor: string | null;
   maxShiftHours: number;
   overtimeAfterHours: number;
-  reportEmail: string[];
   sheetId: string | null;
 }
 
 export interface PriorRuns {
   sheetDone: boolean;
-  emailDone: boolean;
 }
 
 export interface RunRecord {
@@ -46,7 +29,6 @@ export interface RunRecord {
   periodStart: string;
   periodEnd: string;
   sheetStatus: string;
-  emailStatus: string;
   adminName: string | null;
   summary: { total: number; regular: number; overtime: number; review: number; employees: number; sheetUrl: string | null };
 }
@@ -60,22 +42,20 @@ export interface JobDeps {
   saveRun(run: RunRecord): Promise<void>;
   /** null when the GOOGLE_SERVICE_ACCOUNT secret isn't set. */
   writeSheet: ((spreadsheetId: string, title: string, rows: (string | number)[][], boldRows: number[]) => Promise<{ url: string }>) | null;
-  /** null when the RESEND_API_KEY secret isn't set. */
-  sendEmail: ((to: string[], subject: string, text: string, html: string, attachments: Attachment[]) => Promise<void>) | null;
 }
 
 export interface JobRequest {
   trigger: 'schedule' | 'manual';
-  which?: 'last' | 'current';
+  /** Manual runs: any day in the pay period to send. Default: the last completed period. */
+  periodStart?: string;
   adminName?: string | null;
 }
 
 export interface JobResult {
-  status: 'done' | 'partial' | 'failed' | 'skipped';
+  status: 'done' | 'failed' | 'skipped';
   message: string;
   period?: { start: string; end: string };
   sheet?: string;
-  email?: string;
   sheetUrl?: string | null;
   summary?: RunRecord['summary'];
 }
@@ -94,18 +74,18 @@ export async function runPayReport(deps: JobDeps, req: JobRequest): Promise<JobR
   }
   const now = deps.now();
   const period: Period =
-    req.which === 'current'
-      ? currentPeriod(settings.periodAnchor, now, settings.timeZone)
+    req.trigger === 'manual' && isDateString(req.periodStart)
+      ? periodForDate(settings.periodAnchor, req.periodStart, settings.timeZone)
       : lastCompletedPeriod(settings.periodAnchor, now, settings.timeZone);
   const periodInfo = { start: period.start, end: period.end };
 
-  let prior: PriorRuns = { sheetDone: false, emailDone: false };
+  let prior: PriorRuns = { sheetDone: false };
   if (req.trigger === 'schedule') {
     if (period.index < 0) {
       return { status: 'skipped', message: 'The first pay period has not ended yet.', period: periodInfo };
     }
     prior = await deps.priorScheduledRuns(period.start);
-    if (prior.sheetDone && prior.emailDone) {
+    if (prior.sheetDone) {
       return { status: 'skipped', message: 'This pay period was already reported.', period: periodInfo };
     }
   }
@@ -125,11 +105,9 @@ export async function runPayReport(deps: JobDeps, req: JobRequest): Promise<JobR
     overtimeAfterHours: settings.overtimeAfterHours
   });
 
-  // 1. Google Sheet
   let sheet: string;
   let sheetUrl: string | null = null;
-  if (prior.sheetDone) sheet = 'skipped (already written)';
-  else if (!settings.sheetId) sheet = `${NOT_SET_UP}: add the Google Sheet in Admin › Settings`;
+  if (!settings.sheetId) sheet = `${NOT_SET_UP}: add the Google Sheet in Admin › Settings`;
   else if (!deps.writeSheet) sheet = `${NOT_SET_UP}: the GOOGLE_SERVICE_ACCOUNT secret is missing`;
   else {
     try {
@@ -138,26 +116,6 @@ export async function runPayReport(deps: JobDeps, req: JobRequest): Promise<JobR
       sheet = 'ok';
     } catch (e) {
       sheet = `failed: ${errMsg(e)}`;
-    }
-  }
-
-  // 2. Email with CSV + PDF
-  let email: string;
-  if (prior.emailDone) email = 'skipped (already sent)';
-  else if (settings.reportEmail.length === 0) email = `${NOT_SET_UP}: add your email in Admin › Settings`;
-  else if (!deps.sendEmail) email = `${NOT_SET_UP}: the RESEND_API_KEY secret is missing`;
-  else {
-    try {
-      const base = fileBase(period);
-      const enc = new TextEncoder();
-      await deps.sendEmail(settings.reportEmail, emailSubject(report), emailText(report, sheetUrl), emailHtml(report, sheetUrl), [
-        { filename: `${base}-summary.csv`, bytes: enc.encode(summaryCsv(report)) },
-        { filename: `${base}-shifts.csv`, bytes: enc.encode(shiftsCsv(report)) },
-        { filename: `${base}-summary.pdf`, bytes: summaryPdf(report) }
-      ]);
-      email = 'ok';
-    } catch (e) {
-      email = `failed: ${errMsg(e)}`;
     }
   }
 
@@ -174,27 +132,21 @@ export async function runPayReport(deps: JobDeps, req: JobRequest): Promise<JobR
     periodStart: period.start,
     periodEnd: period.end,
     sheetStatus: sheet,
-    emailStatus: email,
     adminName: req.adminName ?? null,
     summary
   });
 
-  const failed = [sheet, email].filter((s) => s.startsWith('failed')).length;
-  const worked = [sheet, email].filter((s) => s === 'ok').length;
-  const status = failed === 0 ? 'done' : worked > 0 || prior.sheetDone || prior.emailDone ? 'partial' : 'failed';
+  const status = sheet.startsWith('failed') ? 'failed' : 'done';
   const message =
     status === 'done'
-      ? 'Report finished.'
-      : status === 'partial'
-        ? 'Part of the report failed. A scheduled run retries the failed part tomorrow.'
-        : 'The report could not be delivered.';
-  return { status, message, period: periodInfo, sheet, email, sheetUrl, summary };
+      ? sheet === 'ok'
+        ? 'Written to the Google Sheet.'
+        : 'Nothing was sent: the Google Sheet is not set up.'
+      : 'Writing to the Google Sheet failed.' + (req.trigger === 'schedule' ? ' It will be tried again tomorrow.' : '');
+  return { status, message, period: periodInfo, sheet, sheetUrl, summary };
 }
 
 /** Combine earlier scheduled runs for a period into what's already done. */
-export function mergePriorRuns(runs: { sheet_status: string; email_status: string }[]): PriorRuns {
-  return {
-    sheetDone: runs.some((r) => isDone(r.sheet_status)),
-    emailDone: runs.some((r) => isDone(r.email_status))
-  };
+export function mergePriorRuns(runs: { sheet_status: string }[]): PriorRuns {
+  return { sheetDone: runs.some((r) => isDone(r.sheet_status)) };
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { computeHours, formatHundredths, toHundredths, type Punch, type Shift } from '../../supabase/functions/_shared/hours.ts';
-import { currentPeriod, periodByIndex, type Period } from '../../supabase/functions/_shared/period.ts';
+import { currentPeriod, periodByIndex, periodForDate, type Period } from '../../supabase/functions/_shared/period.ts';
 import { describeShiftFlag, weekLabel } from '../../supabase/functions/_shared/report.ts';
 import { addDays, formatDay, formatDate, formatTime, localDate, MS_DAY, zonedParts } from '../../supabase/functions/_shared/time.ts';
 import { Button, ErrorText, Modal } from '../components/ui.tsx';
@@ -16,12 +16,15 @@ export function anchorOf(anchor: string | null, tz: string): string {
   return addDays(today, -((zonedParts(Date.now(), tz).weekday + 6) % 7));
 }
 
-export function usePeriodPicker(anchorSetting: string | null, tz: string) {
-  const anchor = anchorOf(anchorSetting, tz);
-  const cur = currentPeriod(anchor, Date.now(), tz);
-  const [index, setIndex] = useState(cur.index);
-  const period = periodByIndex(anchor, index, tz);
-  return { period, isCurrent: index === cur.index, prev: () => setIndex((i) => i - 1), next: () => setIndex((i) => Math.min(cur.index, i + 1)) };
+/** The pay period shown in Timesheets and Punches; shared, so both show the same one. */
+export function usePeriodPicker() {
+  const { overview, tz, periodDate, setPeriodDate } = useAdmin();
+  const anchor = anchorOf(overview.settings.period_anchor, tz);
+  const curIndex = currentPeriod(anchor, Date.now(), tz).index;
+  const index = periodDate ? Math.min(curIndex, periodForDate(anchor, periodDate, tz).index) : curIndex;
+  const period = useMemo(() => periodByIndex(anchor, index, tz), [anchor, index, tz]);
+  const go = (i: number) => setPeriodDate(periodByIndex(anchor, Math.min(curIndex, i), tz).start);
+  return { period, isCurrent: index === curIndex, prev: () => go(index - 1), next: () => go(index + 1) };
 }
 
 export function PeriodNav({ p }: { p: ReturnType<typeof usePeriodPicker> }) {
@@ -48,7 +51,7 @@ export function Punches({ initialEmployee }: { initialEmployee: string | null })
   const kiosk = useKiosk();
   const s = overview.settings;
   const [employeeId, setEmployeeId] = useState(initialEmployee ?? overview.employees.find((e) => e.active)?.id ?? overview.employees[0]?.id ?? '');
-  const picker = usePeriodPicker(s.period_anchor, tz);
+  const picker = usePeriodPicker();
   const period = picker.period;
   const [punches, setPunches] = useState<ServerPunch[] | null>(null);
   const [error, setError] = useState<string | null>(null);

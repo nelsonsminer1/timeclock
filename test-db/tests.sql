@@ -169,7 +169,7 @@ declare
   s jsonb; second jsonb; maria uuid; t2 text;
 begin
   perform test.raises(format('select public.admin_save_settings(%L, %L)', t, '{"time_zone":"Mars/Olympus"}'), 'bad_time_zone');
-  s := public.admin_save_settings(t, '{"period_anchor":"2026-11-30","photos_enabled":true,"report_email":"me@office.test","company_name":"Acme"}');
+  s := public.admin_save_settings(t, '{"period_anchor":"2026-11-30","photos_enabled":true,"company_name":"Acme"}');
   assert s->>'period_anchor' = '2026-11-30' and (s->>'photos_enabled')::boolean and s->>'time_zone' = 'America/New_York', s::text;
   assert (public.kiosk_snapshot()->'settings'->>'photos_enabled')::boolean;
 
@@ -208,7 +208,7 @@ set role service_role;
 do $$ begin
   assert (select count(*) from public.punches where deleted_at is null) = 3;
   assert (select period_anchor from public.settings) = '2026-11-30';
-  insert into public.report_runs (trigger, period_start, period_end, sheet_status, email_status) values ('schedule', '2026-11-30', '2026-12-13', 'ok', 'ok');
+  insert into public.report_runs (trigger, period_start, period_end, sheet_status) values ('schedule', '2026-11-30', '2026-12-13', 'ok');
 end $$;
 reset role;
 

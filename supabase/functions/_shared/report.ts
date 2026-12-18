@@ -1,10 +1,10 @@
 // Builds the pay-period report from punches, and renders it as CSV, Google
-// Sheet rows, an email and a PDF. Pure functions only: no network, no clock.
+// Sheet rows and a PDF. Pure functions only: no network, no clock.
 
 import { computeHours, formatHundredths, toHundredths, type FlagKind, type Hours, type Punch, type Shift } from './hours.ts';
 import type { Period } from './period.ts';
 import { PdfDoc } from './pdf.ts';
-import { formatDate, formatDay, formatDayTime, formatShortDate, formatTime, localDate } from './time.ts';
+import { formatDate, formatDay, formatDayTime, formatShortDate, formatTime, localDate, zonedToUtc } from './time.ts';
 
 export interface ReportEmployee {
   id: string;
@@ -156,7 +156,7 @@ function clockOutLabel(inAt: number | null, outAt: number, timeZone: string): st
 function shiftNote(s: Shift): string {
   if (s.flag) return FLAG_LABEL[s.flag];
   if (s.inPunch && s.outPunch && s.countedMs < s.outPunch.at - s.inPunch.at) {
-    return 'Crosses into another pay period; only this period’s part is counted';
+    return 'Crosses pay periods: only this period’s part counted';
   }
   return '';
 }
@@ -252,60 +252,6 @@ export function sheetHeaderRows(rows: (string | number)[][]): number[] {
     .map(({ i }) => i);
 }
 
-// ---------- email ----------
-
-export function emailSubject(r: Report): string {
-  const review = r.review.length ? ` (${r.review.length} to review)` : '';
-  return `Payroll hours ${formatShortDate(r.period.start)} – ${formatDate(r.period.end)}${review}`;
-}
-
-export function emailText(r: Report, sheetUrl: string | null): string {
-  const lines = [
-    `${r.companyName}: payroll hours for ${periodLabel(r.period)}`,
-    '',
-    ...r.rows.map(
-      (row) =>
-        `${row.name}: ${hrs(row.hours.total)} h total (${hrs(row.hours.regular)} regular, ${hrs(row.hours.overtime)} overtime)` +
-        (row.reviewCount ? `, ${row.reviewCount} to review` : '')
-    ),
-    '',
-    `Everyone: ${hrs(r.totals.total)} h (${hrs(r.totals.regular)} regular, ${hrs(r.totals.overtime)} overtime)`
-  ];
-  if (r.review.length) {
-    lines.push('', 'Needs review (fix these in Admin > Punches, then use "Run report now"):');
-    for (const item of r.review) lines.push(`- ${item.name}: ${item.text}`);
-  }
-  if (sheetUrl) lines.push('', `Google Sheet: ${sheetUrl}`);
-  lines.push('', 'The summary and every shift are attached as CSV and PDF.');
-  return lines.join('\n');
-}
-
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-export function emailHtml(r: Report, sheetUrl: string | null): string {
-  const td = 'style="padding:6px 10px;border-bottom:1px solid #ddd"';
-  const tdn = 'style="padding:6px 10px;border-bottom:1px solid #ddd;text-align:right;font-variant-numeric:tabular-nums"';
-  const head = ['Employee', weekLabel(r.period, 0), weekLabel(r.period, 1), 'Regular', 'Overtime', 'Total']
-    .map((h, i) => `<th style="padding:6px 10px;border-bottom:2px solid #111;text-align:${i ? 'right' : 'left'}">${esc(h)}</th>`)
-    .join('');
-  const row = (name: string, h: Hours, bold = false) =>
-    `<tr${bold ? ' style="font-weight:bold"' : ''}><td ${td}>${esc(name)}</td>` +
-    [h.weeks[0], h.weeks[1], h.regular, h.overtime, h.total].map((v) => `<td ${tdn}>${hrs(v)}</td>`).join('') +
-    '</tr>';
-  const review = r.review.length
-    ? `<h3 style="margin:24px 0 8px">Needs review</h3><p style="margin:0 0 8px;color:#555">Fix these in Admin › Punches, then use “Run report now”.</p><ul>` +
-      r.review.map((i) => `<li><b>${esc(i.name)}</b>: ${esc(i.text)}</li>`).join('') +
-      '</ul>'
-    : '<p style="color:#555">Nothing needs review.</p>';
-  return `<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14px;color:#111">
-<h2 style="margin:0 0 4px">${esc(r.companyName)}: payroll hours</h2>
-<p style="margin:0 0 16px;color:#555">${esc(periodLabel(r.period))}</p>
-<table style="border-collapse:collapse">${'<tr>' + head + '</tr>'}${r.rows.map((x) => row(x.name, x.hours)).join('')}${row('Total', r.totals, true)}</table>
-${review}
-${sheetUrl ? `<p><a href="${esc(sheetUrl)}">Open the Google Sheet</a></p>` : ''}
-<p style="color:#555">The summary and every shift are attached as CSV and PDF.</p></div>`;
-}
-
 // ---------- PDF ----------
 
 export function summaryPdf(r: Report): Uint8Array {
@@ -399,6 +345,51 @@ export function summaryPdf(r: Report): Uint8Array {
       y += 13;
     }
     y += 4;
+  }
+
+  // Every clock-in and clock-out, grouped by employee.
+  if (r.shifts.length) {
+    doc.addPage();
+    header(false);
+    doc.text(L, y, 'Clock-ins and clock-outs', { size: 13, bold: true });
+    y += 22;
+    const c = { date: L, in: L + 80, out: L + 160, hours: L + 300, note: L + 316 };
+    const shiftHead = () => {
+      doc.text(c.date, y, 'Date', { size: 8.5, bold: true, color: gray });
+      doc.text(c.in, y, 'Clock in', { size: 8.5, bold: true, color: gray });
+      doc.text(c.out, y, 'Clock out', { size: 8.5, bold: true, color: gray });
+      doc.text(c.hours, y, 'Hours', { size: 8.5, bold: true, color: gray, align: 'right' });
+      doc.text(c.note, y, 'Note', { size: 8.5, bold: true, color: gray });
+      y += 14;
+    };
+    let current = '';
+    for (const s of r.shifts) {
+      if (s.employeeId !== current) {
+        current = s.employeeId;
+        ensure(52);
+        y += 6;
+        const row = r.rows.find((x) => x.employeeId === s.employeeId);
+        doc.text(L, y, s.name, { size: 11, bold: true });
+        if (row) doc.text(R, y, `${hrs(row.hours.total)} h`, { size: 10, bold: true, align: 'right' });
+        y += 5;
+        doc.line(L, y, R, y, 1);
+        y += 13;
+        shiftHead();
+      } else if (y + 15 > doc.height - 56) {
+        ensure(15);
+        doc.text(L, y, `${s.name} (continued)`, { size: 11, bold: true });
+        y += 16;
+        shiftHead();
+      }
+      const flagged = s.note && Object.values(FLAG_LABEL).includes(s.note);
+      const red: [number, number, number] = [0.78, 0, 0.12];
+      doc.text(c.date, y, formatDay(zonedToUtc(s.date, '12:00', r.timeZone), r.timeZone), { size: 9.5 });
+      doc.text(c.in, y, s.clockIn, { size: 9.5, color: s.clockIn === '—' ? red : undefined });
+      doc.text(c.out, y, doc.fit(s.clockOut, c.hours - c.out - 30, 9.5), { size: 9.5, color: s.clockOut === '—' ? red : undefined });
+      doc.text(c.hours, y, hrs(s.hours), { size: 9.5, align: 'right' });
+      if (s.note) doc.text(c.note, y, doc.fit(s.note, R - c.note, 8.5), { size: 8.5, color: flagged ? red : gray, bold: !!flagged });
+      y += 15;
+    }
   }
   return doc.output();
 }

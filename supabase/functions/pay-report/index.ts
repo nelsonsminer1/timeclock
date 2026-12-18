@@ -1,15 +1,16 @@
 // pay-report Edge Function
 //
+// Optional. Timesheets are always on the tablet (Admin > Timesheets); this
+// function only copies them to a Google Sheet and cleans up old photos.
+//
 // Called two ways:
 //  1. Daily by pg_cron with the header `x-cron-secret: <CRON_SECRET>`.
-//     Reports the pay period that just ended (once), and prunes old photos.
-//  2. By the kiosk's "Run report now" button with { adminToken, which }.
+//     Writes the pay period that just ended (once), and prunes old photos.
+//  2. By admin's "Send this pay period to the sheet" with { adminToken, periodStart }.
 //
 // Secrets (Supabase dashboard > Edge Functions > Secrets):
 //   CRON_SECRET             the same random string the cron job sends
 //   GOOGLE_SERVICE_ACCOUNT  the service account's JSON key (whole file)
-//   RESEND_API_KEY          from resend.com
-//   REPORT_FROM             optional, default "Time Clock <onboarding@resend.dev>"
 //   PHOTO_RETENTION_DAYS    optional, default 90
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided automatically.
 //
@@ -17,7 +18,6 @@
 //   npx supabase functions deploy pay-report --no-verify-jwt
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { parseRecipients, sendEmail } from '../_shared/email.ts';
 import { googleAccessToken, parseServiceAccount, spreadsheetIdFrom, writeSheetTab } from '../_shared/google.ts';
 import type { Punch } from '../_shared/hours.ts';
 import { mergePriorRuns, runPayReport, type JobDeps } from '../_shared/job.ts';
@@ -87,7 +87,6 @@ Deno.serve(async (req) => {
   }
 
   const googleJson = env('GOOGLE_SERVICE_ACCOUNT');
-  const resendKey = env('RESEND_API_KEY');
 
   const deps: JobDeps = {
     now: () => Date.now(),
@@ -100,7 +99,6 @@ Deno.serve(async (req) => {
         periodAnchor: data.period_anchor,
         maxShiftHours: data.max_shift_hours,
         overtimeAfterHours: Number(data.overtime_after_hours),
-        reportEmail: parseRecipients(data.report_email ?? ''),
         sheetId: data.sheet_id ? spreadsheetIdFrom(data.sheet_id) : null
       };
     },
@@ -130,7 +128,7 @@ Deno.serve(async (req) => {
     async priorScheduledRuns(periodStart) {
       const { data, error } = await db
         .from('report_runs')
-        .select('sheet_status, email_status')
+        .select('sheet_status')
         .eq('trigger', 'schedule')
         .eq('period_start', periodStart);
       if (error) throw new Error(`Could not read report history: ${error.message}`);
@@ -142,7 +140,6 @@ Deno.serve(async (req) => {
         period_start: r.periodStart,
         period_end: r.periodEnd,
         sheet_status: r.sheetStatus,
-        email_status: r.emailStatus,
         admin_name: r.adminName,
         summary: r.summary
       });
@@ -152,11 +149,6 @@ Deno.serve(async (req) => {
       ? async (spreadsheetId, title, rows, boldRows) => {
           const token = await googleAccessToken(parseServiceAccount(googleJson));
           return writeSheetTab(token, spreadsheetId, title, rows, boldRows);
-        }
-      : null,
-    sendEmail: resendKey
-      ? async (to, subject, text, html, attachments) => {
-          await sendEmail(resendKey, { from: env('REPORT_FROM') ?? 'Time Clock <onboarding@resend.dev>', to, subject, text, html, attachments });
         }
       : null
   };
@@ -170,7 +162,8 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const result = await runPayReport(deps, { trigger, which: body.which === 'current' ? 'current' : 'last', adminName });
+    const periodStart = typeof body.periodStart === 'string' ? body.periodStart : undefined;
+    const result = await runPayReport(deps, { trigger, periodStart, adminName });
     console.log(JSON.stringify({ trigger, ...result }));
     return reply(200, result);
   } catch (e) {

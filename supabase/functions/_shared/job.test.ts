@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { base64, parseRecipients, sendEmail } from './email.ts';
 import { googleAccessToken, parseServiceAccount, signJwt, spreadsheetIdFrom, writeSheetTab } from './google.ts';
 import type { Punch } from './hours.ts';
 import { mergePriorRuns, runPayReport, type JobDeps, type JobSettings, type RunRecord } from './job.ts';
@@ -7,12 +6,12 @@ import { zonedToUtc } from './time.ts';
 
 const TZ = 'America/New_York';
 const at = (d: string, t: string) => zonedToUtc(d, t, TZ);
+const base64 = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
 
 function harness(overrides: Partial<JobSettings> = {}) {
   const runs: RunRecord[] = [];
   const sheets: { id: string; title: string; rows: (string | number)[][] }[] = [];
-  const emails: { to: string[]; subject: string; files: string[] }[] = [];
-  const state = { now: at('2026-12-28', '06:15'), sheetFails: false, emailFails: false };
+  const state = { now: at('2026-12-28', '06:15'), sheetFails: false };
   const punches: Punch[] = [
     { id: 'a', employeeId: 'e1', kind: 'in', at: at('2026-12-15', '09:00') },
     { id: 'b', employeeId: 'e1', kind: 'out', at: at('2026-12-15', '17:00') }
@@ -23,7 +22,6 @@ function harness(overrides: Partial<JobSettings> = {}) {
     periodAnchor: '2026-11-30',
     maxShiftHours: 16,
     overtimeAfterHours: 40,
-    reportEmail: ['owner@example.com'],
     sheetId: 'sheet123',
     ...overrides
   };
@@ -33,39 +31,30 @@ function harness(overrides: Partial<JobSettings> = {}) {
     loadEmployees: async () => [{ id: 'e1', name: 'Ana', active: true }],
     loadPunches: async (from, to) => punches.filter((p) => p.at >= from && p.at < to),
     priorScheduledRuns: async (start) =>
-      mergePriorRuns(runs.filter((r) => r.trigger === 'schedule' && r.periodStart === start).map((r) => ({ sheet_status: r.sheetStatus, email_status: r.emailStatus }))),
+      mergePriorRuns(runs.filter((r) => r.trigger === 'schedule' && r.periodStart === start).map((r) => ({ sheet_status: r.sheetStatus }))),
     saveRun: async (r) => void runs.push(r),
     writeSheet: async (id, title, rows) => {
       if (state.sheetFails) throw new Error('quota exceeded');
       sheets.push({ id, title, rows });
       return { url: `https://sheet/${title}` };
-    },
-    sendEmail: async (to, subject, _t, _h, attachments) => {
-      if (state.emailFails) throw new Error('bad key');
-      emails.push({ to, subject, files: attachments.map((a) => a.filename) });
     }
   };
-  return { deps, runs, sheets, emails, state };
+  return { deps, runs, sheets, state };
 }
 
 describe('runPayReport', () => {
-  it('on schedule, reports the period that just ended, once', async () => {
+  it('on schedule, writes the period that just ended, once', async () => {
     const h = harness();
     const r = await runPayReport(h.deps, { trigger: 'schedule' });
     expect(r.status).toBe('done');
     expect(r.period).toEqual({ start: '2026-12-14', end: '2026-12-27' });
     expect(h.sheets.map((s) => s.title)).toEqual(['2026-12-14 to 2026-12-27']);
-    expect(h.emails[0].files).toEqual([
-      'hours-2026-12-14-to-2026-12-27-summary.csv',
-      'hours-2026-12-14-to-2026-12-27-shifts.csv',
-      'hours-2026-12-14-to-2026-12-27-summary.pdf'
-    ]);
     expect(r.summary?.total).toBe(800);
 
     h.state.now = at('2026-12-29', '06:15');
     const again = await runPayReport(h.deps, { trigger: 'schedule' });
     expect(again.status).toBe('skipped');
-    expect(h.emails).toHaveLength(1);
+    expect(h.sheets).toHaveLength(1);
   });
 
   it('does nothing until the pay period start date is set or the first period ends', async () => {
@@ -77,53 +66,48 @@ describe('runPayReport', () => {
     expect((await runPayReport(h.deps, { trigger: 'schedule' })).status).toBe('done');
   });
 
-  it('retries only the part that failed on the next scheduled run', async () => {
+  it('tries again on the next scheduled run when writing failed', async () => {
     const h = harness();
     h.state.sheetFails = true;
     const first = await runPayReport(h.deps, { trigger: 'schedule' });
-    expect(first.status).toBe('partial');
+    expect(first.status).toBe('failed');
     expect(first.sheet).toBe('failed: quota exceeded');
-    expect(h.emails).toHaveLength(1);
+    expect(first.message).toContain('tried again tomorrow');
 
     h.state.sheetFails = false;
     h.state.now = at('2026-12-29', '06:15');
     const second = await runPayReport(h.deps, { trigger: 'schedule' });
     expect(second.status).toBe('done');
-    expect(second.email).toBe('skipped (already sent)');
     expect(h.sheets).toHaveLength(1);
-    expect(h.emails).toHaveLength(1); // not emailed twice
   });
 
-  it('"Run report now" always runs, for the last or the current period', async () => {
+  it('"Send to Google Sheet" always runs, for any pay period', async () => {
     const h = harness();
     await runPayReport(h.deps, { trigger: 'schedule' });
-    const manual = await runPayReport(h.deps, { trigger: 'manual', which: 'last', adminName: 'Maria' });
+    const manual = await runPayReport(h.deps, { trigger: 'manual', adminName: 'Maria' });
     expect(manual.status).toBe('done');
-    expect(h.emails).toHaveLength(2);
+    expect(manual.period).toEqual({ start: '2026-12-14', end: '2026-12-27' });
+    expect(h.sheets).toHaveLength(2);
     expect(h.runs[1].adminName).toBe('Maria');
-    const current = await runPayReport(h.deps, { trigger: 'manual', which: 'current' });
+    const current = await runPayReport(h.deps, { trigger: 'manual', periodStart: '2027-01-02' });
     expect(current.period).toEqual({ start: '2026-12-28', end: '2027-01-10' });
+    const older = await runPayReport(h.deps, { trigger: 'manual', periodStart: '2026-11-30' });
+    expect(older.period).toEqual({ start: '2026-11-30', end: '2026-12-13' });
+    // A scheduled run ignores periodStart.
+    h.state.now = at('2027-01-11', '06:15');
+    const sched = await runPayReport(h.deps, { trigger: 'schedule', periodStart: '2026-11-30' });
+    expect(sched.period).toEqual({ start: '2026-12-28', end: '2027-01-10' });
   });
 
   it('says what is not set up instead of failing', async () => {
-    const h = harness({ sheetId: null, reportEmail: [] });
-    const r = await runPayReport(h.deps, { trigger: 'manual', which: 'last' });
+    const r = await runPayReport(harness({ sheetId: null }).deps, { trigger: 'manual' });
     expect(r.status).toBe('done');
     expect(r.sheet).toBe('not set up: add the Google Sheet in Admin › Settings');
-    expect(r.email).toBe('not set up: add your email in Admin › Settings');
+    expect(r.message).toBe('Nothing was sent: the Google Sheet is not set up.');
     const h2 = harness();
     h2.deps.writeSheet = null;
-    h2.deps.sendEmail = null;
-    const r2 = await runPayReport(h2.deps, { trigger: 'manual', which: 'last' });
+    const r2 = await runPayReport(h2.deps, { trigger: 'manual' });
     expect(r2.sheet).toContain('GOOGLE_SERVICE_ACCOUNT');
-    expect(r2.email).toContain('RESEND_API_KEY');
-  });
-
-  it('reports failure when everything fails', async () => {
-    const h = harness();
-    h.state.sheetFails = true;
-    h.state.emailFails = true;
-    expect((await runPayReport(h.deps, { trigger: 'schedule' })).status).toBe('failed');
   });
 });
 
@@ -188,34 +172,5 @@ describe('Google Sheets', () => {
   it('accepts a sheet URL or ID', () => {
     expect(spreadsheetIdFrom('https://docs.google.com/spreadsheets/d/1AbC-d_E/edit#gid=0')).toBe('1AbC-d_E');
     expect(spreadsheetIdFrom(' 1AbC-d_E ')).toBe('1AbC-d_E');
-  });
-});
-
-describe('email', () => {
-  it('sends attachments as base64 through Resend', async () => {
-    let sent: Record<string, unknown> = {};
-    const fake = (async (_url: string, init: RequestInit) => {
-      sent = JSON.parse(String(init.body));
-      return new Response(JSON.stringify({ id: 'em_1' }));
-    }) as typeof fetch;
-    const id = await sendEmail(
-      'key',
-      { from: 'Time Clock <onboarding@resend.dev>', to: ['a@b.co'], subject: 'S', text: 't', html: 'h', attachments: [{ filename: 'x.csv', bytes: new TextEncoder().encode('a,b') }] },
-      fake
-    );
-    expect(id).toBe('em_1');
-    expect(sent.attachments).toEqual([{ filename: 'x.csv', content: 'YSxi' }]);
-  });
-
-  it('explains the Resend testing-mode limit', async () => {
-    const fake = (async () =>
-      new Response(JSON.stringify({ message: 'You can only send testing emails to your own email address' }), { status: 403 })) as unknown as typeof fetch;
-    await expect(
-      sendEmail('key', { from: 'f', to: ['x@y.co'], subject: '', text: '', html: '', attachments: [] }, fake)
-    ).rejects.toThrow(/verify a domain/);
-  });
-
-  it('parses one or more recipients', () => {
-    expect(parseRecipients('me@x.com, you@y.org; bad')).toEqual(['me@x.com', 'you@y.org']);
   });
 });

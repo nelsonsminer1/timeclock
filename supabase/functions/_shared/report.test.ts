@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Punch } from './hours.ts';
 import { periodForDate } from './period.ts';
-import { buildReport, csvField, emailHtml, emailSubject, emailText, sheetRows, sheetTabName, shiftsCsv, summaryCsv, summaryPdf } from './report.ts';
+import { buildReport, csvField, sheetRows, sheetTabName, shiftsCsv, summaryCsv, summaryPdf } from './report.ts';
 import { zonedToUtc } from './time.ts';
 
 const TZ = 'America/New_York';
@@ -87,14 +87,6 @@ describe('buildReport', () => {
     expect(rows.find((x) => x[0] === 'Ana Lee')).toEqual(['Ana Lee', 45, 32, 72, 5, 77, 0]);
     expect(rows.some((x) => x[0] === 'Needs review')).toBe(true);
   });
-
-  it('writes an email that names the items to review', () => {
-    expect(emailSubject(r)).toBe('Payroll hours Dec 14 – Dec 27, 2026 (1 to review)');
-    const text = emailText(r, 'https://docs.google.com/spreadsheets/d/abc');
-    expect(text).toContain('Ana Lee: 77.00 h total (72.00 regular, 5.00 overtime)');
-    expect(text).toContain('Google Sheet: https://docs.google.com/spreadsheets/d/abc');
-    expect(emailHtml(r, null)).toContain('Ben &quot;Benny&quot; Ortiz');
-  });
 });
 
 describe('summaryPdf', () => {
@@ -126,6 +118,11 @@ describe('summaryPdf', () => {
     expect(out).toMatch(/Ana Lee\s+45\.00\s+32\.00\s+72\.00\s+5\.00\s+77\.00/);
     expect(out).toMatch(/Total\s+57\.50\s+32\.00\s+84\.50\s+5\.00\s+89\.50\s+1/);
     expect(out).toContain('Needs review');
+    // Every clock-in and clock-out is listed too.
+    expect(out).toContain('Clock-ins and clock-outs');
+    expect(out).toMatch(/Mon, Dec 14\s+8:00 AM\s+5:00 PM\s+9\.00/);
+    expect(out).toMatch(/Tue, Dec 15\s+10:00 PM\s+Wed, Dec 16, 6:30 AM\s+8\.50/);
+    expect(out).toMatch(/Thu, Dec 17\s+8:00 AM\s+—\s+0\.00\s+Missing clock-out/);
   });
 
   it('adds pages when there are many employees', () => {

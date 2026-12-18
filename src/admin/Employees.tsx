@@ -40,7 +40,7 @@ export function Employees() {
       </Section>
       {inactive.length > 0 && (
         <Section title={`Deactivated (${inactive.length})`}>
-          <p className="mb-3 text-sm text-white/55">Deactivated employees can’t clock in. Their hours stay in past reports.</p>
+          <p className="mb-3 text-sm text-white/55">Deactivated employees can’t clock in. Their hours stay in past timesheets.</p>
           <ul className="divide-y divide-white/10 rounded-2xl bg-white/5 opacity-75">{inactive.map(row)}</ul>
         </Section>
       )}
