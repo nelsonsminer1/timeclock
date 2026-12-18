@@ -4,7 +4,6 @@ An employee time clock for a wall-mounted tablet. Employees clock in and out wit
 
 - **Kiosk:** a big live clock and date. Employees type their PIN, or tap their name and then type it. One big **Clock In** / **Clock Out** button, then a confirmation with their name and the time for 3 seconds.
 - **Keeps working when the Wi-Fi drops.** Punches are saved on the tablet and sent when the connection is back. Nothing is lost or counted twice.
-- **Optional photo** on each punch, to discourage buddy punching. You can turn it on or off.
 - **Admin** sits behind a separate admin PIN:
   - add, edit and deactivate employees and their PINs
   - see who's clocked in right now
@@ -36,7 +35,6 @@ It runs on free tiers: Supabase (the database) and GitHub Pages or Netlify (the 
    ├─ Postgres: employees, punches (UTC), edit log, settings
    │   └─ every read/write goes through database functions that check
    │      the kiosk sign-in, and the admin PIN for admin actions
-   ├─ Storage: punch photos (private)
    └─ optional: Edge Function "pay-report", called every morning by pg_cron
         └─ when a pay period has just ended: copies it to a Google Sheet tab
 ```
@@ -60,7 +58,7 @@ Plan on about 30 minutes. You'll need a computer for setup, and the tablet at th
 1. Open **SQL Editor → New query**.
 2. Open [`supabase/migrations/20261218000000_timeclock.sql`](supabase/migrations/20261218000000_timeclock.sql) from this repository, copy **all** of it, paste it into the editor and click **Run**. You should see "Success. No rows returned."
 
-This creates the tables, the photo bucket and the functions the app uses. It's safe to run again.
+This creates the tables and the functions the app uses. It's safe to run again.
 
 ### 3. Create the tablet's sign-in
 
@@ -106,7 +104,6 @@ Netlify → **Add new site → Import an existing project**, pick the repository
 5. **Admin → Settings:**
    - **Time zone:** America/New_York.
    - **Pay period start date:** the first day of your current pay period, e.g. the Monday it began. Every period is 14 days from there. The screen shows the current period.
-   - **Take a photo on each punch:** on or off. When you turn it on, allow camera access on the tablet when asked.
    - Save.
 6. **Admin → Employees → Add employee** for each person, with a 4-digit PIN. Tell each person their PIN in person.
 7. Tap **Lock**. The clock is ready.
@@ -135,7 +132,7 @@ Mount the tablet near the door at chest height, keep it plugged in, and make sur
 
 ## Optional: copy timesheets to a Google Sheet
 
-Skip this if the tablet is enough. If you set it up, a small Supabase function copies each pay period to its own tab in a Google Sheet the morning after the period ends. It also deletes punch photos older than 90 days. (Without it, photos are kept; at about 15 KB each, the free 1 GB lasts years.)
+Skip this if the tablet is enough. If you set it up, a small Supabase function copies each pay period to its own tab in a Google Sheet the morning after the period ends.
 
 ### G1. Deploy the function
 
@@ -226,8 +223,7 @@ These rules are tested in [`supabase/functions/_shared/hours.test.ts`](supabase/
 
 - The database is closed. Tables can't be read or written through the API, even by the tablet. The app can only call specific database functions. Each one checks that the caller is a registered kiosk account, and admin functions also need a live admin session.
 - **Admin PINs** are checked on the server (bcrypt) and never leave the database. Five wrong admin PINs in 10 minutes lock admin login for 10 minutes. Admin sessions expire after 15 idle minutes.
-- **Employee PINs** are checked on the tablet so clocking in works offline. The tablet keeps salted hashes, never the PINs. A 4-digit PIN deters casual cheating, which is what a time clock needs; photos help with the rest. Five wrong PINs in a row pause the keypad for 30 seconds.
-- Photos are private (signed links shown only in admin) and deleted after 90 days (set the secret `PHOTO_RETENTION_DAYS` to change this). Check your local rules on employee photos before turning them on.
+- **Employee PINs** are checked on the tablet so clocking in works offline. The tablet keeps salted hashes, never the PINs. A 4-digit PIN deters casual cheating, which is what a time clock needs. Five wrong PINs in a row pause the keypad for 30 seconds.
 - The `service_role`/secret key is only used inside the optional Edge Function. It never goes in the app.
 - Supabase pauses free projects after about a week with no activity. A tablet that's on keeps it active. If the office is closed longer and the project pauses, restore it from the dashboard. The tablet keeps punches until it can send them.
 
@@ -246,7 +242,6 @@ These rules are tested in [`supabase/functions/_shared/hours.test.ts`](supabase/
 | `Wrong or missing CRON_SECRET` in the function logs | The `CRON_SECRET` secret must match what `schedule.sql` printed. Re-run its last line to see it again. |
 | `No service key` | Add an Edge Function secret `SERVICE_ROLE_KEY` with your secret (service_role) key. |
 | No new tab in the sheet | **Admin → Timesheets → Google Sheet** lists each run. Supabase → **Integrations → Cron** shows the daily job and its runs. Make sure the pay period start date is set. |
-| The camera doesn't start | Allow camera access for the app (iPad: Settings → Safari → Camera, or the prompt). Punches still work without a photo. |
 | A punch "needs admin" | The server refused it (e.g. the tablet's clock was far off). **Admin → Now → This tablet** shows it, with Retry and Discard. |
 
 ## For developers
@@ -262,10 +257,10 @@ npm run build                # app in dist/, plus dist/pay-report.js (the functi
 
 | Path | What |
 |---|---|
-| `supabase/migrations/…_timeclock.sql` | Tables, access rules, kiosk and admin functions, photo bucket |
+| `supabase/migrations/…_timeclock.sql` | Tables, access rules, kiosk and admin functions |
 | `supabase/schedule.sql` | Optional daily pg_cron job that calls the function |
 | `supabase/functions/_shared/` | Hours engine, pay periods, time zones, timesheet (CSV/Sheet/PDF), Google client. Shared by the app and the function. |
-| `supabase/functions/pay-report/index.ts` | The optional Edge Function (Google Sheet, photo cleanup) |
+| `supabase/functions/pay-report/index.ts` | The optional Edge Function (Google Sheet) |
 | `src/lib/` | Supabase calls, offline storage and sync queue, PIN checks, status |
 | `src/screens/Kiosk.tsx` | Clock, PIN pad, names, Clock In/Out, confirmation |
 | `src/admin/` | Now, Timesheets, Punches, Employees, Edit log, Settings |

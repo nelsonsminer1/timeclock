@@ -115,9 +115,9 @@ end $$;
 -- ------------------------------------------------------------ punches from the kiosk
 do $$ declare sam uuid := (select v::uuid from test.vars where k = 'sam'); s jsonb; last jsonb;
 begin
-  perform public.kiosk_punch('10000000-0000-0000-0000-000000000001', sam, 'in', now() - interval '8 hours', 'tablet-1', null);
-  perform public.kiosk_punch('10000000-0000-0000-0000-000000000001', sam, 'in', now() - interval '8 hours', 'tablet-1', null); -- retry: no duplicate
-  perform public.kiosk_punch('10000000-0000-0000-0000-000000000002', sam, 'out', now() - interval '1 minute', 'tablet-1', 'x/y.jpg');
+  perform public.kiosk_punch('10000000-0000-0000-0000-000000000001', sam, 'in', now() - interval '8 hours', 'tablet-1');
+  perform public.kiosk_punch('10000000-0000-0000-0000-000000000001', sam, 'in', now() - interval '8 hours', 'tablet-1'); -- retry: no duplicate
+  perform public.kiosk_punch('10000000-0000-0000-0000-000000000002', sam, 'out', now() - interval '1 minute', 'tablet-1');
   perform test.raises(format('select public.kiosk_punch(gen_random_uuid(), %L, %L, now() + interval ''1 hour'')', sam, 'in'), 'punch_in_future');
   perform test.raises(format('select public.kiosk_punch(gen_random_uuid(), %L, %L, now())', sam, 'lunch'), 'bad_kind');
   perform test.raises('select public.kiosk_punch(gen_random_uuid(), gen_random_uuid(), ''in'', now())', 'unknown_employee');
@@ -169,9 +169,9 @@ declare
   s jsonb; second jsonb; maria uuid; t2 text;
 begin
   perform test.raises(format('select public.admin_save_settings(%L, %L)', t, '{"time_zone":"Mars/Olympus"}'), 'bad_time_zone');
-  s := public.admin_save_settings(t, '{"period_anchor":"2026-11-30","photos_enabled":true,"company_name":"Acme"}');
-  assert s->>'period_anchor' = '2026-11-30' and (s->>'photos_enabled')::boolean and s->>'time_zone' = 'America/New_York', s::text;
-  assert (public.kiosk_snapshot()->'settings'->>'photos_enabled')::boolean;
+  s := public.admin_save_settings(t, '{"period_anchor":"2026-11-30","max_shift_hours":14,"company_name":"Acme"}');
+  assert s->>'period_anchor' = '2026-11-30' and (s->>'max_shift_hours')::int = 14 and s->>'time_zone' = 'America/New_York', s::text;
+  assert (public.kiosk_snapshot()->'settings'->>'max_shift_hours')::int = 14;
 
   perform public.admin_save_employee(t, sam, 'Sam R.', null, false);
   assert jsonb_array_length(public.kiosk_snapshot()->'employees') = 1, 'deactivated employees leave the kiosk';
@@ -212,8 +212,9 @@ do $$ begin
 end $$;
 reset role;
 
--- Storage policies exist for the photo bucket
+-- No photo storage: nothing in storage is opened up.
 do $$ begin
-  assert (select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects') = 2;
-  assert exists (select 1 from storage.buckets where id = 'punch-photos' and not public);
+  assert (select count(*) from pg_policies where schemaname = 'storage') = 0;
+  assert not exists (select 1 from storage.buckets);
+  assert not exists (select 1 from information_schema.columns where table_schema = 'public' and column_name like 'photo%');
 end $$;

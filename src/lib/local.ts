@@ -22,7 +22,6 @@ export interface KioskSettings {
   company_name: string;
   time_zone: string;
   max_shift_hours: number;
-  photos_enabled: boolean;
 }
 
 export interface Snapshot {
@@ -39,7 +38,6 @@ export interface QueuedPunch {
   employeeName: string;
   kind: 'in' | 'out';
   at: number; // UTC ms (device clock corrected by the measured skew)
-  photo: Blob | null;
   createdAt: number;
   attempts: number;
   syncedAt: number | null;

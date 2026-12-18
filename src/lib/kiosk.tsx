@@ -19,7 +19,7 @@ interface KioskState {
   now(): number;
   refresh(): Promise<void>;
   sync(): Promise<void>;
-  punch(emp: KioskEmployee, kind: 'in' | 'out', photo: Blob | null): Promise<QueuedPunch>;
+  punch(emp: KioskEmployee, kind: 'in' | 'out'): Promise<QueuedPunch>;
   statusOf(emp: KioskEmployee): Status;
 }
 
@@ -101,14 +101,13 @@ export function KioskProvider({ children }: { children: ReactNode }) {
   const now = useCallback(() => Date.now() + skew.current, []);
 
   const punch = useCallback(
-    async (emp: KioskEmployee, kind: 'in' | 'out', photo: Blob | null) => {
+    async (emp: KioskEmployee, kind: 'in' | 'out') => {
       const q: QueuedPunch = {
         id: crypto.randomUUID(),
         employeeId: emp.id,
         employeeName: emp.name,
         kind,
         at: now(),
-        photo,
         createdAt: Date.now(),
         attempts: 0,
         syncedAt: null,

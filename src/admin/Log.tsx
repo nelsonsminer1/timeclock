@@ -12,7 +12,6 @@ const SETTING_NAMES: Record<string, string> = {
   time_zone: 'time zone',
   period_anchor: 'pay period start',
   max_shift_hours: 'max shift hours',
-  photos_enabled: 'photos',
   sheet_id: 'Google Sheet',
   overtime_after_hours: 'overtime after'
 };

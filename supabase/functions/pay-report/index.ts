@@ -1,17 +1,16 @@
 // pay-report Edge Function
 //
 // Optional. Timesheets are always on the tablet (Admin > Timesheets); this
-// function only copies them to a Google Sheet and cleans up old photos.
+// function only copies them to a Google Sheet.
 //
 // Called two ways:
 //  1. Daily by pg_cron with the header `x-cron-secret: <CRON_SECRET>`.
-//     Writes the pay period that just ended (once), and prunes old photos.
+//     Writes the pay period that just ended (once).
 //  2. By admin's "Send this pay period to the sheet" with { adminToken, periodStart }.
 //
 // Secrets (Supabase dashboard > Edge Functions > Secrets):
 //   CRON_SECRET             the same random string the cron job sends
 //   GOOGLE_SERVICE_ACCOUNT  the service account's JSON key (whole file)
-//   PHOTO_RETENTION_DAYS    optional, default 90
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided automatically.
 //
 // Deploy with JWT verification off (it checks its own secrets):
@@ -21,7 +20,6 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { googleAccessToken, parseServiceAccount, spreadsheetIdFrom, writeSheetTab } from '../_shared/google.ts';
 import type { Punch } from '../_shared/hours.ts';
 import { mergePriorRuns, runPayReport, type JobDeps } from '../_shared/job.ts';
-import { MS_DAY } from '../_shared/time.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -153,14 +151,6 @@ Deno.serve(async (req) => {
       : null
   };
 
-  if (trigger === 'schedule') {
-    try {
-      await prunePhotos(db, Number(env('PHOTO_RETENTION_DAYS') ?? 90));
-    } catch (e) {
-      console.error('photo cleanup failed', e);
-    }
-  }
-
   try {
     const periodStart = typeof body.periodStart === 'string' ? body.periodStart : undefined;
     const result = await runPayReport(deps, { trigger, periodStart, adminName });
@@ -171,21 +161,3 @@ Deno.serve(async (req) => {
     return reply(500, { status: 'failed', message: e instanceof Error ? e.message : String(e) });
   }
 });
-
-/** Delete punch photos older than `days` so the free storage tier never fills up. */
-// deno-lint-ignore no-explicit-any
-async function prunePhotos(db: any, days: number) {
-  if (!(days > 0)) return;
-  const cutoff = new Date(Date.now() - days * MS_DAY).toISOString();
-  const { data, error } = await db.from('punches').select('id, photo_path').not('photo_path', 'is', null).lt('at', cutoff).limit(500);
-  if (error) throw error;
-  for (let i = 0; i < data.length; i += 100) {
-    const batch = data.slice(i, i + 100);
-    const { error: rmError } = await db.storage.from('punch-photos').remove(batch.map((p: { photo_path: string }) => p.photo_path));
-    if (rmError) throw rmError;
-    await db
-      .from('punches')
-      .update({ photo_path: null })
-      .in('id', batch.map((p: { id: string }) => p.id));
-  }
-}

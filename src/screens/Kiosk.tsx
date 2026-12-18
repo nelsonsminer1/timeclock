@@ -4,7 +4,6 @@ import { Admin } from '../admin/Admin.tsx';
 import { PinPad } from '../components/PinPad.tsx';
 import { Button, ErrorText, Field, useTick } from '../components/ui.tsx';
 import { adminApi, friendly, type AdminSession } from '../lib/api.ts';
-import { useCamera } from '../lib/camera.ts';
 import { useKiosk } from '../lib/kiosk.tsx';
 import type { KioskEmployee } from '../lib/local.ts';
 import { findByPin, pinMatches, Throttle } from '../lib/pin.ts';
@@ -50,7 +49,6 @@ export function Kiosk() {
   const [view, setView] = useState<View>({ k: 'home' });
   const home = useCallback(() => setView({ k: 'home' }), []);
   const settings = k.snapshot?.settings;
-  const camera = useCamera(!!settings?.photos_enabled);
 
   useIdle(view.k === 'action' ? 20_000 : 30_000, home, view.k !== 'home' && view.k !== 'done' && view.k !== 'admin');
 
@@ -83,12 +81,10 @@ export function Kiosk() {
           status={k.statusOf(view.emp)}
           tz={tz}
           now={k.now}
-          camera={settings.photos_enabled ? camera : null}
           onCancel={home}
           onPunch={async (kind) => {
             const status = k.statusOf(view.emp);
-            const photo = settings.photos_enabled ? await camera.capture() : null;
-            const q = await k.punch(view.emp, kind, photo);
+            const q = await k.punch(view.emp, kind);
             setView({
               k: 'done',
               name: view.emp.name,
@@ -303,23 +299,11 @@ function PinFor({ emp, onOk, onCancel }: { emp: KioskEmployee; onOk: () => void;
   );
 }
 
-function CameraPreview({ stream }: { stream: MediaStream | null }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (ref.current && stream) {
-      ref.current.srcObject = stream;
-      void ref.current.play().catch(() => {});
-    }
-  }, [stream]);
-  return <video ref={ref} muted playsInline className="h-36 w-48 -scale-x-100 rounded-2xl bg-black object-cover" />;
-}
-
 function Action({
   emp,
   status,
   tz,
   now,
-  camera,
   onPunch,
   onCancel
 }: {
@@ -327,7 +311,6 @@ function Action({
   status: Status;
   tz: string;
   now: () => number;
-  camera: ReturnType<typeof useCamera> | null;
   onPunch: (kind: 'in' | 'out') => Promise<void>;
   onCancel: () => void;
 }) {
@@ -368,12 +351,6 @@ function Action({
         >
           {kind === 'in' ? 'Clock In' : 'Clock Out'}
         </button>
-        {camera && (
-          <div className="flex items-center gap-4 text-left text-white/60">
-            {camera.stream ? <CameraPreview stream={camera.stream} /> : null}
-            <span className="max-w-48 text-sm">{camera.error ?? 'A photo is taken when you tap the button.'}</span>
-          </div>
-        )}
         <Button variant="ghost" className="text-lg" onClick={onCancel}>
           Cancel
         </Button>

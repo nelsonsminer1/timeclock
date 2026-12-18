@@ -18,7 +18,6 @@ export function SettingsTab() {
     time_zone: s.time_zone,
     period_anchor: s.period_anchor ?? '',
     max_shift_hours: s.max_shift_hours,
-    photos_enabled: s.photos_enabled,
     sheet_id: s.sheet_id ?? ''
   });
   const [error, setError] = useState<string | null>(null);
@@ -83,12 +82,6 @@ export function SettingsTab() {
               ))}
             </select>
           </Field>
-          <Toggle
-            checked={form.photos_enabled}
-            onChange={(v) => set('photos_enabled', v)}
-            label="Take a photo on each punch"
-            hint="Uses the tablet’s front camera to discourage buddy punching. Photos are kept 90 days."
-          />
           <Field
             label="Google Sheet (optional)"
             hint="Leave this empty to keep timesheets on the tablet only. To also copy each pay period to a Google Sheet (one tab per period), follow the optional Google Sheet steps in the README and paste the sheet’s link here."

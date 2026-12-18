@@ -43,7 +43,6 @@ const q = (over: Partial<QueuedPunch>): QueuedPunch => ({
   employeeName: 'Sam',
   kind: 'in',
   at: 0,
-  photo: null,
   createdAt: 0,
   attempts: 0,
   syncedAt: null,
@@ -83,17 +82,12 @@ describe('offline punch queue', () => {
   });
 
   function fakeServer() {
-    const state = { online: true, received: [] as { id: string; photoPath: string | null }[], photos: [] as string[], reject: new Set<string>(), photoBroken: false };
+    const state = { online: true, received: [] as { id: string; deviceId: string }[], reject: new Set<string>() };
     const sender: PunchSender = {
-      async uploadPhoto(path) {
-        if (!state.online) throw new SendError('Failed to fetch', false);
-        if (state.photoBroken) throw new SendError('Bucket not found', true);
-        state.photos.push(path);
-      },
       async sendPunch(p) {
         if (!state.online) throw new SendError('Failed to fetch', false);
         if (state.reject.has(p.id)) throw new SendError('unknown_employee', true);
-        if (!state.received.some((r) => r.id === p.id)) state.received.push({ id: p.id, photoPath: p.photoPath }); // the server ignores repeats
+        if (!state.received.some((r) => r.id === p.id)) state.received.push({ id: p.id, deviceId: p.deviceId }); // the server ignores repeats
       }
     };
     return { state, sender };
@@ -142,21 +136,6 @@ describe('offline punch queue', () => {
     expect(await syncQueue(db, sender, 'tab')).toMatchObject({ sent: 1, rejected: 1 });
     expect(await db.queue.get(bad.id)).toMatchObject({ rejected: true, error: 'unknown_employee' });
     expect(await syncQueue(db, sender, 'tab')).toMatchObject({ sent: 0, rejected: 0 }); // not retried
-  });
-
-  it('uploads the photo first, and still records the punch if photos can’t be stored', async () => {
-    const { state, sender } = fakeServer();
-    const withPhoto = q({ at: 1, photo: new Blob(['jpg']) });
-    await db.queue.add(withPhoto);
-    await syncQueue(db, sender, 'tab');
-    expect(state.received[0]).toEqual({ id: withPhoto.id, photoPath: `e1/${withPhoto.id}.jpg` });
-    expect((await db.queue.get(withPhoto.id))?.photo).toBeNull(); // freed after sync
-
-    state.photoBroken = true;
-    const second = q({ at: 2, photo: new Blob(['jpg']) });
-    await db.queue.add(second);
-    await syncQueue(db, sender, 'tab');
-    expect(state.received[1]).toEqual({ id: second.id, photoPath: null });
   });
 
   it('drops synced punches once a newer snapshot includes them', async () => {

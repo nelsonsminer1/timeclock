@@ -6,7 +6,7 @@
 --   read or written through the API directly. The app only calls the
 --   functions below, which check who's asking.
 -- * The wall tablet signs in as a "kiosk" user (listed in kiosk_users).
---   A kiosk can read the employee list, send punches and upload photos.
+--   A kiosk can read the employee list and send punches.
 -- * Admin actions need a valid admin session, which only admin_login (admin
 --   PIN, checked here on the server with bcrypt) hands out. Sessions last 15
 --   minutes from the last action. 5 wrong PINs in 10 minutes locks admin
@@ -29,7 +29,6 @@ create table if not exists public.settings (
   period_anchor date, -- first day of any one biweekly pay period
   max_shift_hours int not null default 16 check (max_shift_hours between 4 and 24),
   overtime_after_hours numeric(5,2) not null default 40,
-  photos_enabled boolean not null default false,
   sheet_id text,
   updated_at timestamptz not null default now()
 );
@@ -79,7 +78,6 @@ create table if not exists public.punches (
   at timestamptz not null,
   source text not null default 'kiosk' check (source in ('kiosk', 'admin')),
   device_id text,
-  photo_path text,
   received_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   deleted_at timestamptz
@@ -195,7 +193,7 @@ end $$;
 create or replace function private.punch_json(p public.punches) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object('id', p.id, 'employee_id', p.employee_id, 'kind', p.kind, 'at', p.at,
-    'source', p.source, 'photo_path', p.photo_path, 'device_id', p.device_id, 'received_at', p.received_at);
+    'source', p.source, 'device_id', p.device_id, 'received_at', p.received_at);
 $$;
 
 create or replace function private.require_reason(p_reason text) returns void
@@ -220,7 +218,7 @@ begin
     'has_admin', exists (select 1 from public.admins where active),
     'settings', (select jsonb_build_object(
         'company_name', s.company_name, 'time_zone', s.time_zone,
-        'max_shift_hours', s.max_shift_hours, 'photos_enabled', s.photos_enabled)
+        'max_shift_hours', s.max_shift_hours)
       from public.settings s where s.id = 1),
     'employees', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -236,7 +234,7 @@ end $$;
 
 -- Record one punch. Safe to call again with the same id (offline retries).
 create or replace function public.kiosk_punch(
-  p_id uuid, p_employee uuid, p_kind text, p_at timestamptz, p_device text default null, p_photo_path text default null
+  p_id uuid, p_employee uuid, p_kind text, p_at timestamptz, p_device text default null
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -253,8 +251,8 @@ begin
   if not exists (select 1 from public.employees where id = p_employee) then
     raise exception 'unknown_employee' using errcode = 'P0001';
   end if;
-  insert into public.punches (id, employee_id, kind, at, source, device_id, photo_path)
-  values (p_id, p_employee, p_kind, p_at, 'kiosk', left(p_device, 80), left(p_photo_path, 200))
+  insert into public.punches (id, employee_id, kind, at, source, device_id)
+  values (p_id, p_employee, p_kind, p_at, 'kiosk', left(p_device, 80))
   on conflict (id) do nothing;
   return jsonb_build_object('ok', true);
 end $$;
@@ -501,7 +499,6 @@ begin
     time_zone = v_tz,
     period_anchor = case when p_settings ? 'period_anchor' then (p_settings->>'period_anchor')::date else old.period_anchor end,
     max_shift_hours = coalesce((p_settings->>'max_shift_hours')::int, old.max_shift_hours),
-    photos_enabled = coalesce((p_settings->>'photos_enabled')::boolean, old.photos_enabled),
     sheet_id = case when p_settings ? 'sheet_id' then nullif(btrim(p_settings->>'sheet_id'), '') else old.sheet_id end,
     updated_at = now()
   where id = 1 returning * into s;
@@ -570,7 +567,7 @@ revoke all on all functions in schema private from public, anon, authenticated;
 grant execute on function
   public.is_kiosk(),
   public.kiosk_snapshot(),
-  public.kiosk_punch(uuid, uuid, text, timestamptz, text, text),
+  public.kiosk_punch(uuid, uuid, text, timestamptz, text),
   public.admin_bootstrap(text, text),
   public.admin_login(text),
   public.admin_logout(text),
@@ -585,19 +582,3 @@ grant execute on function
   public.admin_save_admin(text, uuid, text, text, boolean),
   public.admin_report_runs(text)
 to authenticated;
-
--- ---------------------------------------------------------------- photo storage
-
-insert into storage.buckets (id, name, public)
-values ('punch-photos', 'punch-photos', false)
-on conflict (id) do nothing;
-
-drop policy if exists "kiosk uploads punch photos" on storage.objects;
-create policy "kiosk uploads punch photos" on storage.objects
-  for insert to authenticated
-  with check (bucket_id = 'punch-photos' and public.is_kiosk());
-
-drop policy if exists "kiosk views punch photos" on storage.objects;
-create policy "kiosk views punch photos" on storage.objects
-  for select to authenticated
-  using (bucket_id = 'punch-photos' and public.is_kiosk());

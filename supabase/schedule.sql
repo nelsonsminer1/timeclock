@@ -1,6 +1,6 @@
--- Optional: copies each pay period to your Google Sheet automatically and
--- deletes old punch photos, by running the pay-report Edge Function every
--- morning (README, optional step G3).
+-- Optional: copies each pay period to your Google Sheet automatically, by
+-- running the pay-report Edge Function every morning (README, optional
+-- step G3).
 -- Edit the one line marked EDIT, then paste the whole file into the Supabase
 -- SQL Editor and click Run. Safe to run again.
 --

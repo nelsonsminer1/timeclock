@@ -3,7 +3,7 @@ import { computeHours, formatHundredths, toHundredths, type Punch, type Shift } 
 import { currentPeriod, periodByIndex, periodForDate, type Period } from '../../supabase/functions/_shared/period.ts';
 import { describeShiftFlag, weekLabel } from '../../supabase/functions/_shared/report.ts';
 import { addDays, formatDay, formatDate, formatTime, localDate, MS_DAY, zonedParts } from '../../supabase/functions/_shared/time.ts';
-import { Button, ErrorText, Modal } from '../components/ui.tsx';
+import { Button, ErrorText } from '../components/ui.tsx';
 import { adminApi, friendly, type ServerPunch } from '../lib/api.ts';
 import { useKiosk } from '../lib/kiosk.tsx';
 import { Section, useAdmin } from './Admin.tsx';
@@ -56,7 +56,6 @@ export function Punches({ initialEmployee }: { initialEmployee: string | null })
   const [punches, setPunches] = useState<ServerPunch[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [photo, setPhoto] = useState<string | null>(null);
   const employee = overview.employees.find((e) => e.id === employeeId);
 
   const load = useCallback(async () => {
@@ -124,13 +123,6 @@ export function Punches({ initialEmployee }: { initialEmployee: string | null })
                 full={(id) => byId.get(id)}
                 onEdit={(p) => setEditing({ punch: p, kind: p.kind, at: Date.parse(p.at) })}
                 onAdd={(kind, at) => setEditing({ kind, at, reason: kind === 'out' ? 'Forgot to clock out' : 'Forgot to clock in' })}
-                onPhoto={async (path) => {
-                  try {
-                    setPhoto(await adminApi.photoUrl(path));
-                  } catch (e) {
-                    setError(friendly(e));
-                  }
-                }}
               />
             ))}
           </ul>
@@ -151,11 +143,6 @@ export function Punches({ initialEmployee }: { initialEmployee: string | null })
             await kiosk.refresh();
           }}
         />
-      )}
-      {photo && (
-        <Modal title="Punch photo" onClose={() => setPhoto(null)}>
-          <img src={photo} alt="Photo taken at the punch" className="w-full rounded-xl" />
-        </Modal>
       )}
     </>
   );
@@ -187,8 +174,7 @@ function ShiftCard({
   maxShift,
   full,
   onEdit,
-  onAdd,
-  onPhoto
+  onAdd
 }: {
   shift: Shift;
   tz: string;
@@ -196,7 +182,6 @@ function ShiftCard({
   full: (id: string) => ServerPunch | undefined;
   onEdit: (p: ServerPunch) => void;
   onAdd: (kind: 'in' | 'out', at: number) => void;
-  onPhoto: (path: string) => void;
 }) {
   const first = (shift.inPunch ?? shift.outPunch)!;
   const crosses = shift.inPunch && shift.outPunch && localDate(shift.inPunch.at, tz) !== localDate(shift.outPunch.at, tz);
@@ -214,11 +199,6 @@ function ShiftCard({
           </span>
           {sp?.source === 'admin' && <span className="ml-1 text-xs text-white/50">(admin)</span>}
         </button>
-        {sp?.photo_path && (
-          <button type="button" onClick={() => onPhoto(sp.photo_path!)} className="min-h-11 rounded-lg px-2 text-sm text-white/60 hover:bg-white/10">
-            Photo
-          </button>
-        )}
       </span>
     );
   };

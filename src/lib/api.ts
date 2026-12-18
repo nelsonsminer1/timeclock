@@ -103,14 +103,6 @@ export const isKiosk = () => rpc<boolean>('is_kiosk');
 const PERMANENT = new Set(['bad_kind', 'punch_in_future', 'punch_too_old', 'unknown_employee']);
 
 export const punchSender: PunchSender = {
-  async uploadPhoto(path, photo) {
-    const { error } = await client().storage.from('punch-photos').upload(path, photo, { contentType: 'image/jpeg', upsert: false });
-    if (!error) return;
-    const status = Number((error as { statusCode?: string | number }).statusCode ?? (error as { status?: number }).status ?? 0);
-    if (status === 409 || /already exists|duplicate/i.test(error.message)) return; // uploaded on an earlier try
-    const network = !status && /fetch|network|load failed/i.test(error.message);
-    throw new SendError(`Photo upload: ${error.message}`, !network && status >= 400 && status < 500);
-  },
   async sendPunch(p) {
     try {
       await rpc('kiosk_punch', {
@@ -118,8 +110,7 @@ export const punchSender: PunchSender = {
         p_employee: p.employeeId,
         p_kind: p.kind,
         p_at: new Date(p.at).toISOString(),
-        p_device: p.deviceId,
-        p_photo_path: p.photoPath
+        p_device: p.deviceId
       });
     } catch (e) {
       const err = e as ApiError;
@@ -152,7 +143,6 @@ export interface ServerPunch {
   kind: 'in' | 'out';
   at: string;
   source: 'kiosk' | 'admin';
-  photo_path: string | null;
   device_id: string | null;
   received_at: string;
 }
@@ -163,7 +153,6 @@ export interface Settings {
   period_anchor: string | null;
   max_shift_hours: number;
   overtime_after_hours: number;
-  photos_enabled: boolean;
   sheet_id: string | null;
   updated_at: string;
 }
@@ -242,11 +231,5 @@ export const adminApi = {
       throw new Error(msg);
     }
     return data as RunReportResult;
-  },
-
-  async photoUrl(path: string): Promise<string> {
-    const { data, error } = await client().storage.from('punch-photos').createSignedUrl(path, 300);
-    if (error) throw new Error(error.message);
-    return data.signedUrl;
   }
 };

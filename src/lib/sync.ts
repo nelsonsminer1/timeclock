@@ -14,8 +14,7 @@ export class SendError extends Error {
 }
 
 export interface PunchSender {
-  uploadPhoto(path: string, photo: Blob): Promise<void>;
-  sendPunch(p: { id: string; employeeId: string; kind: 'in' | 'out'; at: number; deviceId: string; photoPath: string | null }): Promise<void>;
+  sendPunch(p: { id: string; employeeId: string; kind: 'in' | 'out'; at: number; deviceId: string }): Promise<void>;
 }
 
 export interface SyncResult {
@@ -40,24 +39,9 @@ async function runSync(db: LocalDB, sender: PunchSender, deviceId: string, now: 
   const pending = (await db.queue.orderBy('at').toArray()).filter((q) => q.syncedAt === null && !q.rejected);
 
   for (const q of pending) {
-    let photoPath: string | null = null;
-    if (q.photo) {
-      const path = `${q.employeeId}/${q.id}.jpg`;
-      try {
-        await sender.uploadPhoto(path, q.photo);
-        photoPath = path;
-      } catch (e) {
-        if (!(e instanceof SendError) || !e.permanent) {
-          await db.queue.update(q.id, { attempts: q.attempts + 1, error: errText(e) });
-          return { ...result, offline: true, error: errText(e) };
-        }
-        // The photo can't be stored (e.g. bucket missing): the punch matters more.
-        photoPath = null;
-      }
-    }
     try {
-      await sender.sendPunch({ id: q.id, employeeId: q.employeeId, kind: q.kind, at: q.at, deviceId, photoPath });
-      await db.queue.update(q.id, { syncedAt: now(), photo: null, error: null, attempts: q.attempts + 1 });
+      await sender.sendPunch({ id: q.id, employeeId: q.employeeId, kind: q.kind, at: q.at, deviceId });
+      await db.queue.update(q.id, { syncedAt: now(), error: null, attempts: q.attempts + 1 });
       result.sent++;
     } catch (e) {
       if (e instanceof SendError && e.permanent) {
