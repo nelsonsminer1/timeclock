@@ -117,13 +117,23 @@ do $$ declare sam uuid := (select v::uuid from test.vars where k = 'sam'); s jso
 begin
   perform public.kiosk_punch('10000000-0000-0000-0000-000000000001', sam, 'in', now() - interval '8 hours', 'tablet-1');
   perform public.kiosk_punch('10000000-0000-0000-0000-000000000001', sam, 'in', now() - interval '8 hours', 'tablet-1'); -- retry: no duplicate
-  perform public.kiosk_punch('10000000-0000-0000-0000-000000000002', sam, 'out', now() - interval '1 minute', 'tablet-1');
+  perform public.kiosk_punch('10000000-0000-0000-0000-000000000002', sam, 'out', now() - interval '1 minute', 'tablet-1', '  Fixed the front door lock  ');
   perform test.raises(format('select public.kiosk_punch(gen_random_uuid(), %L, %L, now() + interval ''1 hour'')', sam, 'in'), 'punch_in_future');
   perform test.raises(format('select public.kiosk_punch(gen_random_uuid(), %L, %L, now())', sam, 'lunch'), 'bad_kind');
   perform test.raises('select public.kiosk_punch(gen_random_uuid(), gen_random_uuid(), ''in'', now())', 'unknown_employee');
   select x->'last' into last from jsonb_array_elements(public.kiosk_snapshot()->'employees') x where x->>'id' = sam::text;
   assert last->>'kind' = 'out', 'latest punch is the clock-out: ' || last::text;
+  assert (public.kiosk_snapshot()->'settings'->>'notes')::boolean, 'kiosk is told notes work';
 end $$;
+
+-- Work notes: trimmed, blank means none (checked as the table owner).
+reset role;
+do $$ begin
+  assert (select note from public.punches where id = '10000000-0000-0000-0000-000000000002') = 'Fixed the front door lock';
+  assert (select note from public.punches where id = '10000000-0000-0000-0000-000000000001') is null;
+  assert (select count(*) from pg_proc where proname = 'kiosk_punch') = 1, 'only one kiosk_punch';
+end $$;
+set role authenticated;
 
 -- ------------------------------------------------------------ fixing punches, with the edit log
 do $$
@@ -142,6 +152,8 @@ begin
   list := public.admin_punches(t, ana, now() - interval '1 day', now());
   assert jsonb_array_length(list) = 2, list::text;
   assert jsonb_array_length(public.admin_punches(t, null, now() - interval '1 day', now())) = 4;
+  assert exists (select 1 from jsonb_array_elements(public.admin_punches(t, null, now() - interval '1 day', now())) x
+                  where x->>'note' = 'Fixed the front door lock'), 'admin sees work notes';
 
   perform public.admin_delete_punch(t, (list->1->>'id')::uuid, 'Duplicate');
   assert jsonb_array_length(public.admin_punches(t, ana, now() - interval '1 day', now())) = 1;
@@ -217,4 +229,17 @@ do $$ begin
   assert (select count(*) from pg_policies where schemaname = 'storage') = 0;
   assert not exists (select 1 from storage.buckets);
   assert not exists (select 1 from information_schema.columns where table_schema = 'public' and column_name like 'photo%');
+end $$;
+
+-- Long and blank work notes (as the kiosk account)
+set role authenticated;
+do $do$ begin perform set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', false); end $do$;
+do $$ declare sam uuid := (select v::uuid from test.vars where k = 'sam'); begin
+  perform public.kiosk_punch('10000000-0000-0000-0000-000000000003', sam, 'in', now() - interval '30 seconds', 'tablet-1', repeat('x', 600));
+  perform public.kiosk_punch('10000000-0000-0000-0000-000000000004', sam, 'out', now() - interval '10 seconds', 'tablet-1', '   ');
+end $$;
+reset role;
+do $$ begin
+  assert (select length(note) from public.punches where id = '10000000-0000-0000-0000-000000000003') = 500;
+  assert (select note from public.punches where id = '10000000-0000-0000-0000-000000000004') is null;
 end $$;

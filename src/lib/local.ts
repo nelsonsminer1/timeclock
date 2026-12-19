@@ -22,6 +22,8 @@ export interface KioskSettings {
   company_name: string;
   time_zone: string;
   max_shift_hours: number;
+  /** True once the database has the work-notes update. */
+  notes?: boolean;
 }
 
 export interface Snapshot {
@@ -38,6 +40,7 @@ export interface QueuedPunch {
   employeeName: string;
   kind: 'in' | 'out';
   at: number; // UTC ms (device clock corrected by the measured skew)
+  note?: string | null; // what they worked on (missing on punches queued before notes existed)
   createdAt: number;
   attempts: number;
   syncedAt: number | null;

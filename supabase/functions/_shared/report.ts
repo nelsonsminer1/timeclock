@@ -46,7 +46,10 @@ export interface ShiftLine {
   clockIn: string;
   clockOut: string;
   hours: number; // hundredths
+  /** Status: a problem to fix, or why only part of the shift counted. */
   note: string;
+  /** What the employee said they worked on (clock-in and clock-out notes). */
+  workNotes: string;
 }
 
 export interface Report {
@@ -138,7 +141,8 @@ export function buildReport(input: ReportInput): Report {
         clockIn: s.inPunch ? formatTime(s.inPunch.at, timeZone) : '—',
         clockOut: s.outPunch ? clockOutLabel(s.inPunch?.at ?? null, s.outPunch.at, timeZone) : '—',
         hours: toHundredths(s.countedMs),
-        note: shiftNote(s)
+        note: shiftNote(s),
+        workNotes: workNotes(s)
       });
     }
   }
@@ -151,6 +155,14 @@ function clockOutLabel(inAt: number | null, outAt: number, timeZone: string): st
     return `${formatDay(outAt, timeZone)}, ${formatTime(outAt, timeZone)}`;
   }
   return formatTime(outAt, timeZone);
+}
+
+/** The clock-in and clock-out notes of a shift, joined. */
+export function workNotes(s: Pick<Shift, 'inPunch' | 'outPunch'>): string {
+  return [s.inPunch?.note, s.outPunch?.note]
+    .map((n) => (n ?? '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' / ');
 }
 
 function shiftNote(s: Shift): string {
@@ -210,8 +222,8 @@ export function summaryCsv(r: Report): string {
 }
 
 export function shiftsCsv(r: Report): string {
-  const rows: (string | number)[][] = [['Employee', 'Date', 'Clock in', 'Clock out', 'Hours counted', 'Note']];
-  for (const s of r.shifts) rows.push([s.name, s.date, s.clockIn, s.clockOut, hrs(s.hours), s.note]);
+  const rows: (string | number)[][] = [['Employee', 'Date', 'Clock in', 'Clock out', 'Hours counted', 'Status', 'Work notes']];
+  for (const s of r.shifts) rows.push([s.name, s.date, s.clockIn, s.clockOut, hrs(s.hours), s.note, s.workNotes]);
   return toCsv(rows);
 }
 
@@ -239,8 +251,8 @@ export function sheetRows(r: Report): (string | number)[][] {
   for (const item of r.review) out.push([item.name, item.text]);
   out.push([]);
   out.push(['Shifts']);
-  out.push(['Employee', 'Date', 'Clock in', 'Clock out', 'Hours counted', 'Note']);
-  for (const s of r.shifts) out.push([s.name, s.date, s.clockIn, s.clockOut, num(s.hours), s.note]);
+  out.push(['Employee', 'Date', 'Clock in', 'Clock out', 'Hours counted', 'Status', 'Work notes']);
+  for (const s of r.shifts) out.push([s.name, s.date, s.clockIn, s.clockOut, num(s.hours), s.note, s.workNotes]);
   return out;
 }
 
@@ -253,6 +265,29 @@ export function sheetHeaderRows(rows: (string | number)[][]): number[] {
 }
 
 // ---------- PDF ----------
+
+/** Break text into lines that fit maxWidth; very long words are split. */
+function wrap(doc: PdfDoc, text: string, maxWidth: number, size: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (let w of text.split(/\s+/).filter(Boolean)) {
+    while (doc.textWidth(w, size) > maxWidth) {
+      let cut = w.length - 1;
+      while (cut > 1 && doc.textWidth(w.slice(0, cut), size) > maxWidth) cut--;
+      if (line) lines.push(line);
+      lines.push(w.slice(0, cut));
+      line = '';
+      w = w.slice(cut);
+    }
+    const next = line ? `${line} ${w}` : w;
+    if (doc.textWidth(next, size) > maxWidth) {
+      lines.push(line);
+      line = w;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
 
 export function summaryPdf(r: Report): Uint8Array {
   const doc = new PdfDoc();
@@ -327,17 +362,7 @@ export function summaryPdf(r: Report): Uint8Array {
   doc.text(L, y, r.review.length ? 'Needs review' : 'Nothing needs review.', { size: 13, bold: true });
   y += 18;
   for (const item of r.review) {
-    const words = `${item.name}: ${item.text}`.split(' ');
-    let line = '';
-    const lines: string[] = [];
-    for (const w of words) {
-      const next = line ? `${line} ${w}` : w;
-      if (doc.textWidth(next, 9.5) > R - L - 12) {
-        lines.push(line);
-        line = w;
-      } else line = next;
-    }
-    if (line) lines.push(line);
+    const lines = wrap(doc, `${item.name}: ${item.text}`, R - L - 12, 9.5);
     ensure(lines.length * 13 + 4);
     doc.text(L, y, '•', { size: 9.5 });
     for (const l of lines) {
@@ -359,7 +384,7 @@ export function summaryPdf(r: Report): Uint8Array {
       doc.text(c.in, y, 'Clock in', { size: 8.5, bold: true, color: gray });
       doc.text(c.out, y, 'Clock out', { size: 8.5, bold: true, color: gray });
       doc.text(c.hours, y, 'Hours', { size: 8.5, bold: true, color: gray, align: 'right' });
-      doc.text(c.note, y, 'Note', { size: 8.5, bold: true, color: gray });
+      doc.text(c.note, y, 'Status', { size: 8.5, bold: true, color: gray });
       y += 14;
     };
     let current = '';
@@ -389,6 +414,16 @@ export function summaryPdf(r: Report): Uint8Array {
       doc.text(c.hours, y, hrs(s.hours), { size: 9.5, align: 'right' });
       if (s.note) doc.text(c.note, y, doc.fit(s.note, R - c.note, 8.5), { size: 8.5, color: flagged ? red : gray, bold: !!flagged });
       y += 15;
+      if (s.workNotes) {
+        // The work notes, in full, on their own lines under the shift.
+        const lines = wrap(doc, s.workNotes, R - c.in, 9);
+        for (const l of lines) {
+          ensure(12);
+          doc.text(c.in, y - 3, l, { size: 9, color: gray });
+          y += 12;
+        }
+        y += 3;
+      }
     }
   }
   return doc.output();

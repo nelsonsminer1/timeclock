@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { formatHundredths } from '../../supabase/functions/_shared/hours.ts';
 import { buildReport, FLAG_LABEL, fileBase, periodLabel, shiftsCsv, summaryCsv, summaryPdf, weekLabel, type Report, type ShiftLine } from '../../supabase/functions/_shared/report.ts';
 import { formatDate, formatDay, formatDayTime, MS_DAY, zonedToUtc } from '../../supabase/functions/_shared/time.ts';
@@ -38,7 +38,7 @@ export function Timesheets() {
             timeZone: tz,
             period,
             employees: overview.employees.map((e) => ({ id: e.id, name: e.name, active: e.active })),
-            punches: punches.map((p) => ({ id: p.id, employeeId: p.employee_id, kind: p.kind, at: Date.parse(p.at) })),
+            punches: punches.map((p) => ({ id: p.id, employeeId: p.employee_id, kind: p.kind, at: Date.parse(p.at), note: p.note ?? null })),
             nowMs: Date.now(),
             maxShiftHours: s.max_shift_hours,
             overtimeAfterHours: Number(s.overtime_after_hours)
@@ -214,20 +214,30 @@ export function Timesheets() {
                           <th className="w-[20%] px-4 pt-2 pb-1 font-medium md:w-[14%]">Clock in</th>
                           <th className="px-4 pt-2 pb-1 font-medium md:w-[24%]">Clock out</th>
                           <th className="w-[16%] px-4 pt-2 pb-1 text-right font-medium md:w-[11%]">Hours</th>
-                          <th className="hidden px-4 pt-2 pb-1 font-medium md:table-cell">Note</th>
+                          <th className="hidden px-4 pt-2 pb-1 font-medium md:table-cell">Status</th>
                         </tr>
                       </thead>
                       <tbody className="num">
                         {list.map((sh, i) => {
                           const flagged = FLAGS.has(sh.note);
                           return (
-                            <tr key={i} className={`border-t border-white/5 ${flagged ? 'bg-amber-400/10' : ''}`}>
-                              <td className="px-4 py-2">{formatDay(zonedToUtc(sh.date, '12:00', tz), tz)}</td>
-                              <td className={`px-4 py-2 ${sh.clockIn === '—' ? 'text-amber-200' : ''}`}>{sh.clockIn}</td>
-                              <td className={`px-4 py-2 ${sh.clockOut === '—' ? 'text-amber-200' : ''}`}>{sh.clockOut}</td>
-                              <td className="px-4 py-2 text-right">{formatHundredths(sh.hours)}</td>
-                              <td className={`hidden px-4 py-2 text-sm md:table-cell ${flagged ? 'font-semibold text-amber-100' : 'text-white/55'}`}>{sh.note}</td>
-                            </tr>
+                            <Fragment key={i}>
+                              <tr className={`border-t border-white/5 ${flagged ? 'bg-amber-400/10' : ''}`}>
+                                <td className="px-4 py-2">{formatDay(zonedToUtc(sh.date, '12:00', tz), tz)}</td>
+                                <td className={`px-4 py-2 ${sh.clockIn === '—' ? 'text-amber-200' : ''}`}>{sh.clockIn}</td>
+                                <td className={`px-4 py-2 ${sh.clockOut === '—' ? 'text-amber-200' : ''}`}>{sh.clockOut}</td>
+                                <td className="px-4 py-2 text-right">{formatHundredths(sh.hours)}</td>
+                                <td className={`hidden px-4 py-2 text-sm md:table-cell ${flagged ? 'font-semibold text-amber-100' : 'text-white/55'}`}>{sh.note}</td>
+                              </tr>
+                              {sh.workNotes && (
+                                <tr className={flagged ? 'bg-amber-400/10' : ''}>
+                                  <td colSpan={5} className="px-4 pb-2.5 font-sans text-[0.95rem] break-words text-white/80">
+                                    <span className="mr-2 text-sm font-semibold text-white/45">Worked on</span>
+                                    {sh.workNotes}
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
                           );
                         })}
                       </tbody>

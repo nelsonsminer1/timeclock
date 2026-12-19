@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatDuration, formatTime, formatDayTime, zonedParts } from '../../supabase/functions/_shared/time.ts';
 import { Admin } from '../admin/Admin.tsx';
 import { PinPad } from '../components/PinPad.tsx';
+import { TouchKeyboard } from '../components/TouchKeyboard.tsx';
 import { Button, ErrorText, Field, useTick } from '../components/ui.tsx';
 import { adminApi, friendly, type AdminSession } from '../lib/api.ts';
 import { useKiosk } from '../lib/kiosk.tsx';
@@ -14,10 +15,13 @@ type View =
   | { k: 'names' }
   | { k: 'pin'; emp: KioskEmployee }
   | { k: 'choose'; emps: KioskEmployee[] }
-  | { k: 'action'; emp: KioskEmployee }
-  | { k: 'done'; name: string; kind: 'in' | 'out'; at: number; shiftMs: number | null; missed: boolean; queued: boolean }
+  | { k: 'action'; emp: KioskEmployee; note?: string }
+  | { k: 'note'; emp: KioskEmployee; note: string }
+  | { k: 'done'; name: string; kind: 'in' | 'out'; at: number; shiftMs: number | null; missed: boolean; queued: boolean; noted: boolean }
   | { k: 'admin-pin' }
   | { k: 'admin'; session: AdminSession };
+
+const NOTE_MAX = 500;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -50,7 +54,28 @@ export function Kiosk() {
   const home = useCallback(() => setView({ k: 'home' }), []);
   const settings = k.snapshot?.settings;
 
-  useIdle(view.k === 'action' ? 20_000 : 30_000, home, view.k !== 'home' && view.k !== 'done' && view.k !== 'admin');
+  useIdle(view.k === 'action' ? 20_000 : view.k === 'note' ? 60_000 : 30_000, home, view.k !== 'home' && view.k !== 'done' && view.k !== 'admin');
+
+  const doPunch = async (emp: KioskEmployee, kind: 'in' | 'out', note: string) => {
+    const status = k.statusOf(emp);
+    let q;
+    try {
+      q = await k.punch(emp, kind, note);
+    } catch {
+      home(); // the clock isn't set: the waiting screen explains
+      return;
+    }
+    setView({
+      k: 'done',
+      name: emp.name,
+      kind,
+      at: q.at,
+      shiftMs: kind === 'out' && status.state === 'in' ? q.at - status.since : null,
+      missed: status.state === 'out' && !!status.missedOut,
+      queued: !navigator.onLine || !k.online,
+      noted: !!q.note
+    });
+  };
 
   if (!k.snapshot || !settings) {
     return (
@@ -89,6 +114,17 @@ export function Kiosk() {
       return <AdminGate onCancel={home} onUnlock={(session) => setView({ k: 'admin', session })} />;
     case 'done':
       return <Done view={view} tz={tz} onClose={home} />;
+    case 'note':
+      return (
+        <NoteEntry
+          emp={view.emp}
+          kind={k.statusOf(view.emp).state === 'in' ? 'out' : 'in'}
+          note={view.note}
+          onChange={(note) => setView({ ...view, note })}
+          onBack={() => setView({ k: 'action', emp: view.emp, note: view.note })}
+          onPunch={(kind) => doPunch(view.emp, kind, view.note)}
+        />
+      );
     case 'action':
       return (
         <Action
@@ -96,26 +132,11 @@ export function Kiosk() {
           status={k.statusOf(view.emp)}
           tz={tz}
           now={k.now}
+          note={view.note ?? ''}
+          canNote={!!settings.notes}
+          onNote={() => setView({ k: 'note', emp: view.emp, note: view.note ?? '' })}
           onCancel={home}
-          onPunch={async (kind) => {
-            const status = k.statusOf(view.emp);
-            let q;
-            try {
-              q = await k.punch(view.emp, kind);
-            } catch {
-              home(); // the clock isn't set: the waiting screen explains
-              return;
-            }
-            setView({
-              k: 'done',
-              name: view.emp.name,
-              kind,
-              at: q.at,
-              shiftMs: kind === 'out' && status.state === 'in' ? q.at - status.since : null,
-              missed: status.state === 'out' && !!status.missedOut,
-              queued: !navigator.onLine || !k.online
-            });
-          }}
+          onPunch={(kind) => doPunch(view.emp, kind, view.note ?? '')}
         />
       );
     case 'names':
@@ -325,6 +346,9 @@ function Action({
   status,
   tz,
   now,
+  note,
+  canNote,
+  onNote,
   onPunch,
   onCancel
 }: {
@@ -332,6 +356,9 @@ function Action({
   status: Status;
   tz: string;
   now: () => number;
+  note: string;
+  canNote: boolean;
+  onNote: () => void;
   onPunch: (kind: 'in' | 'out') => Promise<void>;
   onCancel: () => void;
 }) {
@@ -346,10 +373,10 @@ function Action({
   return (
     <div className="flex min-h-full flex-col pb-safe">
       <TopBar />
-      <main className="flex flex-1 flex-col items-center justify-center gap-8 px-safe py-6 text-center">
+      <main className="flex flex-1 flex-col items-center justify-center gap-8 px-safe py-6 text-center short:gap-4 short:py-3">
         <div>
-          <h1 className="text-5xl font-bold">{emp.name}</h1>
-          <p className="mt-4 text-2xl text-white/75">
+          <h1 className="text-5xl font-bold short:text-4xl">{emp.name}</h1>
+          <p className="mt-4 text-2xl text-white/75 short:mt-2 short:text-xl">
             {status.state === 'in'
               ? `Clocked in since ${formatTime(status.since, tz)} · ${formatDuration(now() - status.since)}`
               : status.last?.kind === 'out'
@@ -357,7 +384,7 @@ function Action({
                 : 'You’re clocked out'}
           </p>
           {status.state === 'out' && status.missedOut && (
-            <p className="mx-auto mt-4 max-w-xl rounded-xl bg-amber-400/15 px-4 py-3 text-lg text-amber-100">
+            <p className="mx-auto mt-4 max-w-xl rounded-xl bg-amber-400/15 px-4 py-3 text-lg text-amber-100 short:mt-2 short:py-2 short:text-base">
               Your clock-in from {formatDayTime(status.missedOut.at, tz)} has no clock-out. That’s OK: clock in now, and your manager will fix the missing one.
             </p>
           )}
@@ -367,16 +394,95 @@ function Action({
           onClick={go}
           disabled={busy}
           autoFocus // so Enter on a USB number pad presses it
-          className={`h-40 w-full outline-none max-w-xl rounded-3xl text-5xl font-extrabold shadow-xl transition-transform active:scale-[0.98] disabled:opacity-60 ${
+          className={`h-40 w-full outline-none max-w-xl rounded-3xl text-5xl font-extrabold shadow-xl transition-transform active:scale-[0.98] disabled:opacity-60 short:h-28 ${
             kind === 'in' ? 'bg-emerald-500 text-emerald-950' : 'bg-orange-400 text-orange-950'
           }`}
         >
           {kind === 'in' ? 'Clock In' : 'Clock Out'}
+          {note && <span className="mt-1 block text-xl font-semibold opacity-80">with your note</span>}
         </button>
-        <Button variant="ghost" className="text-lg" onClick={onCancel}>
-          Cancel
-        </Button>
+        <div className="flex w-full max-w-xl flex-wrap items-center justify-center gap-3">
+          {canNote && (
+            <Button variant="plain" className="min-h-16 max-w-full flex-1 px-6 text-xl short:min-h-12" onClick={onNote}>
+              <span className="truncate">{note ? `Note: ${note}` : 'Add a note'}</span>
+            </Button>
+          )}
+          <Button variant="ghost" className="min-h-16 px-6 text-lg short:min-h-12" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
       </main>
+    </div>
+  );
+}
+
+function NoteEntry({
+  emp,
+  kind,
+  note,
+  onChange,
+  onBack,
+  onPunch
+}: {
+  emp: KioskEmployee;
+  kind: 'in' | 'out';
+  note: string;
+  onChange: (note: string) => void;
+  onBack: () => void;
+  onPunch: (kind: 'in' | 'out') => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const change = useCallback((v: string) => changeRef.current(v), []);
+  useEffect(() => {
+    box.current?.scrollTo({ top: box.current.scrollHeight });
+  }, [note]);
+  const go = async () => {
+    if (busy) return;
+    setBusy(true);
+    await onPunch(kind);
+  };
+  return (
+    <div className="flex min-h-full flex-col gap-3 px-safe pt-safe pb-safe short:gap-2">
+      <div className="flex items-center justify-between gap-3 pt-3 short:pt-2">
+        <h1 className="truncate text-2xl font-bold short:text-xl">
+          {emp.name}: what did you work on{kind === 'in' ? ' or plan to' : ''}?
+        </h1>
+        <Button variant="plain" className="shrink-0 px-6 text-lg short:min-h-10" onClick={onBack}>
+          Back
+        </Button>
+      </div>
+      <div className="flex gap-3 short:gap-2">
+        <div className="relative min-w-0 flex-1">
+          <div
+            ref={box}
+            role="textbox"
+            aria-label="Your note"
+            aria-multiline="true"
+            className="h-28 overflow-y-auto rounded-2xl bg-white px-4 py-3 text-xl break-words whitespace-pre-wrap text-slate-900 short:h-20 short:py-2 short:text-lg"
+          >
+            {note || <span className="text-slate-400">Type with the keys below</span>}
+            <span className="ml-0.5 inline-block h-6 w-0.5 animate-pulse bg-slate-900 align-middle" aria-hidden />
+          </div>
+          <span className="absolute right-3 bottom-1 text-xs text-slate-400">
+            {note.length}/{NOTE_MAX}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={go}
+          disabled={busy}
+          className={`w-48 shrink-0 rounded-2xl text-2xl leading-tight font-extrabold shadow-xl active:scale-[0.98] disabled:opacity-60 short:w-40 short:text-xl ${
+            kind === 'in' ? 'bg-emerald-500 text-emerald-950' : 'bg-orange-400 text-orange-950'
+          }`}
+        >
+          {kind === 'in' ? 'Clock In' : 'Clock Out'}
+          {note.trim() && <span className="block text-base font-semibold opacity-80">with note</span>}
+        </button>
+      </div>
+      <TouchKeyboard value={note} onChange={change} max={NOTE_MAX} />
     </div>
   );
 }
@@ -396,6 +502,7 @@ function Done({ view, tz, onClose }: { view: Extract<View, { k: 'done' }>; tz: s
       <span className="text-4xl font-semibold">{view.name}</span>
       <span className="num text-6xl font-bold">{formatTime(view.at, tz)}</span>
       {view.shiftMs !== null && <span className="text-2xl">Shift: {formatDuration(view.shiftMs)}</span>}
+      {view.noted && <span className="text-2xl">Note saved</span>}
       {view.missed && <span className="max-w-xl text-xl">Your manager has been told about the missing clock-out.</span>}
       {view.queued && <span className="mt-2 rounded-full bg-black/20 px-4 py-2 text-lg">Saved on this tablet. It will sync when the Wi-Fi is back.</span>}
     </button>

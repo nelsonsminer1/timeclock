@@ -22,7 +22,7 @@ interface KioskState {
   now(): number;
   refresh(): Promise<void>;
   sync(): Promise<void>;
-  punch(emp: KioskEmployee, kind: 'in' | 'out'): Promise<QueuedPunch>;
+  punch(emp: KioskEmployee, kind: 'in' | 'out', note?: string): Promise<QueuedPunch>;
   statusOf(emp: KioskEmployee): Status;
 }
 
@@ -139,7 +139,7 @@ export function KioskProvider({ children }: { children: ReactNode }) {
   }, [loaded, refresh, setClockOk]);
 
   const punch = useCallback(
-    async (emp: KioskEmployee, kind: 'in' | 'out') => {
+    async (emp: KioskEmployee, kind: 'in' | 'out', note?: string) => {
       const at = now();
       if (!clockOkRef.current || clockWentBack(at, readLastSeen())) {
         setClockOk(false);
@@ -152,6 +152,7 @@ export function KioskProvider({ children }: { children: ReactNode }) {
         employeeName: emp.name,
         kind,
         at,
+        note: note?.replace(/\s+/g, ' ').trim().slice(0, 500) || null,
         createdAt: Date.now(),
         attempts: 0,
         syncedAt: null,

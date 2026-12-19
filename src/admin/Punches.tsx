@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { computeHours, formatHundredths, toHundredths, type Punch, type Shift } from '../../supabase/functions/_shared/hours.ts';
 import { currentPeriod, periodByIndex, periodForDate, type Period } from '../../supabase/functions/_shared/period.ts';
-import { describeShiftFlag, weekLabel } from '../../supabase/functions/_shared/report.ts';
+import { describeShiftFlag, weekLabel, workNotes } from '../../supabase/functions/_shared/report.ts';
 import { addDays, formatDay, formatDate, formatTime, localDate, MS_DAY, zonedParts } from '../../supabase/functions/_shared/time.ts';
 import { Button, ErrorText } from '../components/ui.tsx';
 import { adminApi, friendly, type ServerPunch } from '../lib/api.ts';
@@ -79,7 +79,7 @@ export function Punches({ initialEmployee }: { initialEmployee: string | null })
   const byId = useMemo(() => new Map((punches ?? []).map((p) => [p.id, p])), [punches]);
   const hours = useMemo(() => {
     if (!punches) return null;
-    const list: Punch[] = punches.map((p) => ({ id: p.id, employeeId: p.employee_id, kind: p.kind, at: Date.parse(p.at) }));
+    const list: Punch[] = punches.map((p) => ({ id: p.id, employeeId: p.employee_id, kind: p.kind, at: Date.parse(p.at), note: p.note ?? null }));
     return computeHours(list, { period, nowMs: Date.now(), maxShiftHours: s.max_shift_hours, overtimeAfterHours: Number(s.overtime_after_hours) });
   }, [punches, period, s.max_shift_hours, s.overtime_after_hours]);
 
@@ -217,6 +217,12 @@ function ShiftCard({
         </span>
         <span className="num text-2xl font-bold">{formatHundredths(toHundredths(shift.countedMs))} h</span>
       </div>
+      {workNotes(shift) && (
+        <p className="mt-2 text-[0.95rem] break-words text-white/80">
+          <span className="mr-2 text-sm font-semibold text-white/45">Worked on</span>
+          {workNotes(shift)}
+        </p>
+      )}
       {shift.flag && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-amber-100">{describeShiftFlag(shift, tz, maxShift)}</p>

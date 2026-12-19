@@ -111,7 +111,7 @@ Deno.serve(async (req) => {
       for (let i = 0; ; i += page) {
         const { data, error } = await db
           .from('punches')
-          .select('id, employee_id, kind, at')
+          .select('*') // '*' so it works before and after the work-notes update
           .is('deleted_at', null)
           .gte('at', new Date(fromMs).toISOString())
           .lt('at', new Date(toMs).toISOString())
@@ -119,7 +119,7 @@ Deno.serve(async (req) => {
           .order('id')
           .range(i, i + page - 1);
         if (error) throw new Error(`Could not read punches: ${error.message}`);
-        for (const p of data) out.push({ id: p.id, employeeId: p.employee_id, kind: p.kind, at: Date.parse(p.at) });
+        for (const p of data) out.push({ id: p.id, employeeId: p.employee_id, kind: p.kind, at: Date.parse(p.at), note: p.note ?? null });
         if (data.length < page) return out;
       }
     },

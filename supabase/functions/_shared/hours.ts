@@ -28,6 +28,8 @@ export interface Punch {
   employeeId: string;
   kind: PunchKind;
   at: number; // UTC ms
+  /** What the employee said they worked on, typed at the kiosk. */
+  note?: string | null;
 }
 
 export type FlagKind = 'missing_out' | 'missing_in' | 'long_shift' | 'open';

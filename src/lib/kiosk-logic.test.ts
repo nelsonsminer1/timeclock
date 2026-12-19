@@ -82,12 +82,12 @@ describe('offline punch queue', () => {
   });
 
   function fakeServer() {
-    const state = { online: true, received: [] as { id: string; deviceId: string }[], reject: new Set<string>() };
+    const state = { online: true, received: [] as { id: string; deviceId: string; note: string | null }[], reject: new Set<string>() };
     const sender: PunchSender = {
       async sendPunch(p) {
         if (!state.online) throw new SendError('Failed to fetch', false);
         if (state.reject.has(p.id)) throw new SendError('unknown_employee', true);
-        if (!state.received.some((r) => r.id === p.id)) state.received.push({ id: p.id, deviceId: p.deviceId }); // the server ignores repeats
+        if (!state.received.some((r) => r.id === p.id)) state.received.push({ id: p.id, deviceId: p.deviceId, note: p.note }); // the server ignores repeats
       }
     };
     return { state, sender };
@@ -108,6 +108,16 @@ describe('offline punch queue', () => {
     expect(on).toMatchObject({ sent: 2, offline: false });
     expect(state.received.map((r) => r.id)).toEqual([a.id, b.id]);
     expect((await db.queue.toArray()).every((x) => x.syncedAt !== null)).toBe(true);
+  });
+
+  it('sends work notes, and none for punches queued before notes existed', async () => {
+    const { state, sender } = fakeServer();
+    const withNote = q({ at: 1, note: 'Rebuilt the gearbox' });
+    const old = q({ at: 2, kind: 'out' });
+    delete old.note;
+    await db.queue.bulkAdd([withNote, old]);
+    await syncQueue(db, sender, 'tab');
+    expect(state.received.map((r) => r.note)).toEqual(['Rebuilt the gearbox', null]);
   });
 
   it('stops at the first network failure and resumes without duplicates', async () => {

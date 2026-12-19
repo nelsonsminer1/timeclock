@@ -110,7 +110,10 @@ export const punchSender: PunchSender = {
         p_employee: p.employeeId,
         p_kind: p.kind,
         p_at: new Date(p.at).toISOString(),
-        p_device: p.deviceId
+        p_device: p.deviceId,
+        // Only sent with a note, so punches still work on a database
+        // that hasn't had the work-notes update yet.
+        ...(p.note ? { p_note: p.note } : {})
       });
     } catch (e) {
       const err = e as ApiError;
@@ -145,6 +148,7 @@ export interface ServerPunch {
   source: 'kiosk' | 'admin';
   device_id: string | null;
   received_at: string;
+  note?: string | null; // work note typed at the kiosk
 }
 
 export interface Settings {

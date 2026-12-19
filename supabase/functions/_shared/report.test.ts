@@ -20,7 +20,10 @@ function sample() {
     // Ben: an overnight shift, and a forgotten clock-out
     ...shift('ben', '2026-12-15', '22:00', '06:30', '2026-12-16'),
     punch('ben', 'in', '2026-12-17', '08:00'),
-    ...shift('ben', '2026-12-18', '08:00', '12:00')
+    ...shift('ben', '2026-12-18', '08:00', '12:00').map((p, i) => ({
+      ...p,
+      note: i === 0 ? '  Front desk,\n  then filing ' : 'Fixed the "big" printer'
+    }))
   ];
   return buildReport({
     companyName: 'Acme Dental',
@@ -78,7 +81,15 @@ describe('buildReport', () => {
   it('writes every shift to the shifts CSV', () => {
     const lines = shiftsCsv(r).trim().split('\r\n');
     expect(lines).toHaveLength(1 + 9 + 3);
-    expect(lines).toContain('"Ben ""Benny"" Ortiz",2026-12-17,8:00 AM,—,0.00,Missing clock-out');
+    expect(lines[0]).toBe('Employee,Date,Clock in,Clock out,Hours counted,Status,Work notes');
+    expect(lines).toContain('"Ben ""Benny"" Ortiz",2026-12-17,8:00 AM,—,0.00,Missing clock-out,');
+    expect(lines).toContain('"Ben ""Benny"" Ortiz",2026-12-18,8:00 AM,12:00 PM,4.00,,"Front desk, then filing / Fixed the ""big"" printer"');
+  });
+
+  it('joins the clock-in and clock-out work notes of a shift', () => {
+    const s = r.shifts.find((x) => x.employeeId === 'ben' && x.date === '2026-12-18')!;
+    expect(s.workNotes).toBe('Front desk, then filing / Fixed the "big" printer');
+    expect(r.shifts.find((x) => x.employeeId === 'ana')!.workNotes).toBe('');
   });
 
   it('makes sheet rows with real numbers and a dated tab name', () => {
@@ -86,6 +97,7 @@ describe('buildReport', () => {
     expect(sheetTabName(period)).toBe('2026-12-14 to 2026-12-27');
     expect(rows.find((x) => x[0] === 'Ana Lee')).toEqual(['Ana Lee', 45, 32, 72, 5, 77, 0]);
     expect(rows.some((x) => x[0] === 'Needs review')).toBe(true);
+    expect(rows.find((x) => x[0] === 'Ben "Benny" Ortiz' && x[1] === '2026-12-18')?.[6]).toBe('Front desk, then filing / Fixed the "big" printer');
   });
 });
 
@@ -123,6 +135,7 @@ describe('summaryPdf', () => {
     expect(out).toMatch(/Mon, Dec 14\s+8:00 AM\s+5:00 PM\s+9\.00/);
     expect(out).toMatch(/Tue, Dec 15\s+10:00 PM\s+Wed, Dec 16, 6:30 AM\s+8\.50/);
     expect(out).toMatch(/Thu, Dec 17\s+8:00 AM\s+—\s+0\.00\s+Missing clock-out/);
+    expect(out).toContain('Front desk, then filing / Fixed the "big" printer');
   });
 
   it('adds pages when there are many employees', () => {

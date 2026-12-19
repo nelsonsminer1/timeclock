@@ -14,7 +14,7 @@ export class SendError extends Error {
 }
 
 export interface PunchSender {
-  sendPunch(p: { id: string; employeeId: string; kind: 'in' | 'out'; at: number; deviceId: string }): Promise<void>;
+  sendPunch(p: { id: string; employeeId: string; kind: 'in' | 'out'; at: number; deviceId: string; note: string | null }): Promise<void>;
 }
 
 export interface SyncResult {
@@ -40,7 +40,7 @@ async function runSync(db: LocalDB, sender: PunchSender, deviceId: string, now: 
 
   for (const q of pending) {
     try {
-      await sender.sendPunch({ id: q.id, employeeId: q.employeeId, kind: q.kind, at: q.at, deviceId });
+      await sender.sendPunch({ id: q.id, employeeId: q.employeeId, kind: q.kind, at: q.at, deviceId, note: q.note ?? null });
       await db.queue.update(q.id, { syncedAt: now(), error: null, attempts: q.attempts + 1 });
       result.sent++;
     } catch (e) {

@@ -3,13 +3,14 @@
 An employee time clock for a wall-mounted tablet. Employees clock in and out with a 4-digit PIN. You see everyone's clock-ins, clock-outs and hours (regular and overtime) on the same tablet, behind your admin PIN.
 
 - **Kiosk:** a big live clock and date. Employees type their PIN, or tap their name and then type it. One big **Clock In** / **Clock Out** button, then a confirmation with their name and the time for 3 seconds.
+- **Work notes:** employees can add a note about what they worked on when they clock in or out, typed on a keyboard built into the screen (no keyboard needed). Notes show in the timesheets, PDF and CSV.
 - **Keeps working when the Wi-Fi drops.** Punches are saved on the tablet and sent when the connection is back. Nothing is lost or counted twice.
 - **Admin** sits behind a separate admin PIN:
   - add, edit and deactivate employees and their PINs
   - see who's clocked in right now
   - fix missed punches, with an **edit log** of who changed what and why
   - set the biweekly pay period and the time zone
-  - **Timesheets** for any pay period: everyone's clock-ins and clock-outs, plus hours per employee for week 1, week 2, regular, overtime (over 40 per workweek) and total
+  - **Timesheets** for any pay period: everyone's clock-ins and clock-outs with their work notes, plus hours per employee for week 1, week 2, regular, overtime (over 40 per workweek) and total
   - **Share PDF** or **Share CSV** from the tablet to save to Files, AirDrop, print or send to your payroll person
 - **Optional Google Sheet:** each pay period copied to its own tab automatically, the morning after it ends.
 - **Overnight shifts** are counted correctly. **Forgotten clock-outs** are flagged for you to fix; the app never guesses them.
@@ -57,8 +58,11 @@ Plan on about 30 minutes. You'll need a computer for setup, and the tablet (or a
 
 1. Open **SQL Editor → New query**.
 2. Open [`supabase/migrations/20261218000000_timeclock.sql`](supabase/migrations/20261218000000_timeclock.sql) from this repository, copy **all** of it, paste it into the editor and click **Run**. You should see "Success. No rows returned."
+3. Click **New query** again and do the same with [`supabase/migrations/20261219000000_punch_notes.sql`](supabase/migrations/20261219000000_punch_notes.sql) (work notes).
 
-This creates the tables and the functions the app uses. It's safe to run again.
+This creates the tables and the functions the app uses. Run the files in order (oldest date first). Each is safe to run again.
+
+> **Updating?** When a new file appears in `supabase/migrations`, run just that file the same way. The app keeps working before you do; the new feature appears after.
 
 ### 3. Create the tablet's sign-in
 
@@ -224,6 +228,8 @@ Your Edge Function secrets should now be `GOOGLE_SERVICE_ACCOUNT` and `CRON_SECR
 
 **Employees:** type your 4-digit PIN, or tap **Tap your name instead**, pick your name and type your PIN. Tap the big button. The screen confirms with your name and the time, then goes back after 3 seconds.
 
+**Work notes:** before tapping the big button, tap **Add a note**, type what you worked on (or plan to) with the keys on the screen, then tap **Clock In** / **Clock Out** right there. Notes are up to 500 characters. **Back** keeps the note so you can check it first. A keyboard plugged into the Raspberry Pi works too.
+
 **When the Wi-Fi is down,** the top bar shows **Offline** and how many punches are saved on the tablet. Clocking in and out works as usual. The tablet sends the punches as soon as it's back online. Admin needs a connection.
 
 **Forgot to clock out?** If a clock-in has been open longer than 16 hours (adjustable), the kiosk treats it as forgotten. The person sees **Clock In** again with a note that their manager will fix the missing clock-out. That shift is flagged in **Admin → Now** and **Admin → Timesheets**, and counts **0 hours until you fix it**.
@@ -233,9 +239,9 @@ Your Edge Function secrets should now be `GOOGLE_SERVICE_ACCOUNT` and `CRON_SECR
 **Timesheets:** tap **Admin** and enter your admin PIN, then **Timesheets**. It opens on the current pay period; use **‹ ›** to go back to earlier ones. You'll see:
 - everyone's hours: week 1, week 2, regular, overtime and total
 - **Needs review:** missed punches to fix
-- **Clock-ins and clock-outs:** every shift for each person, with the date, times and hours. Pick one person from the menu to see only theirs. **Fix punches** (or **Edit punches**) opens that person's punches for the same pay period.
+- **Clock-ins and clock-outs:** every shift for each person, with the date, times, hours and what they worked on (their clock-in and clock-out notes, under each shift). Pick one person from the menu to see only theirs. **Fix punches** (or **Edit punches**) opens that person's punches for the same pay period.
 
-**Share PDF** makes a printable timesheet (totals, items to review and every clock-in and clock-out). **Share CSV** gives two spreadsheet files: the totals, and every clock-in and clock-out. Both open the tablet's share sheet, so you can **Save to Files**, AirDrop, print or send them to whoever runs payroll. If you fix a punch, the timesheet updates right away.
+**Share PDF** makes a printable timesheet (totals, items to review and every clock-in and clock-out with its work notes). **Share CSV** gives two spreadsheet files: the totals, and every clock-in and clock-out with a **Work notes** column. Both open the tablet's share sheet, so you can **Save to Files**, AirDrop, print or send them to whoever runs payroll. If you fix a punch, the timesheet updates right away.
 
 **Changing a PIN or deactivating someone:** **Admin → Employees → Edit**. Deactivated people can't clock in; their past hours stay in the timesheets.
 
@@ -283,6 +289,7 @@ These rules are tested in [`supabase/functions/_shared/hours.test.ts`](supabase/
 | No new tab in the sheet | **Admin → Timesheets → Google Sheet** lists each run. Supabase → **Integrations → Cron** shows the daily job and its runs. Make sure the pay period start date is set. |
 | **Waiting for the correct time** on the screen | The device restarted without the internet and its clock may be wrong. It clears by itself once it's back online. Check the Wi-Fi. |
 | Raspberry Pi shows a text prompt instead of the time clock | Sign in over SSH and run the setup command again (Raspberry Pi section, step 3), then `sudo reboot`. |
+| No **Add a note** button | Run `supabase/migrations/20261219000000_punch_notes.sql` in the Supabase SQL Editor (step 2.3). The button appears within a minute. |
 | A punch "needs admin" | The server refused it (e.g. the tablet's clock was far off). **Admin → Now → This tablet** shows it, with Retry and Discard. |
 
 ## For developers
@@ -299,11 +306,13 @@ npm run build                # app in dist/, plus dist/pay-report.js (the functi
 | Path | What |
 |---|---|
 | `supabase/migrations/…_timeclock.sql` | Tables, access rules, kiosk and admin functions |
+| `supabase/migrations/…_punch_notes.sql` | Work notes on punches |
 | `supabase/schedule.sql` | Optional daily pg_cron job that calls the function |
 | `supabase/functions/_shared/` | Hours engine, pay periods, time zones, timesheet (CSV/Sheet/PDF), Google client. Shared by the app and the function. |
 | `supabase/functions/pay-report/index.ts` | The optional Edge Function (Google Sheet) |
 | `src/lib/` | Supabase calls, offline storage and sync queue, PIN checks, status |
-| `src/screens/Kiosk.tsx` | Clock, PIN pad, names, Clock In/Out, confirmation |
+| `src/screens/Kiosk.tsx` | Clock, PIN pad, names, Clock In/Out, work notes, confirmation |
+| `src/components/TouchKeyboard.tsx` | The on-screen keyboard for notes |
 | `src/admin/` | Now, Timesheets, Punches, Employees, Edit log, Settings |
 | `scripts/raspberry-pi-kiosk.sh` | Sets up a Raspberry Pi as the wall clock |
 | `test-db/` | SQL tests and a minimal stand-in for Supabase's built-in schemas |
