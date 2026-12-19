@@ -57,21 +57,21 @@ export function PinPad({ length, onSubmit, label, error, disabled, resetKey = 0,
     return () => window.removeEventListener('keydown', onKey);
   }, [press, back, submit, fixed, pin]);
 
-  const key = size === 'lg' ? 'h-20 text-4xl lg:h-24' : 'h-16 text-3xl';
+  const key = size === 'lg' ? 'h-20 text-4xl short:h-14 short:text-3xl lg:h-24' : 'h-16 text-3xl short:h-12 short:text-2xl';
   const dots = fixed ? max : Math.max(min, pin.length);
 
   return (
-    <div className="w-full max-w-sm select-none">
-      {label && <p className="mb-4 text-center text-xl font-semibold text-white/85">{label}</p>}
+    <div className="w-full max-w-sm select-none short:max-w-xs">
+      {label && <p className="mb-4 text-center text-xl font-semibold text-white/85 short:mb-2 short:text-lg">{label}</p>}
       <div className={`mb-2 flex h-6 items-center justify-center gap-4 ${error ? 'animate-shake' : ''}`} aria-label={`${pin.length} digits entered`}>
         {Array.from({ length: dots }, (_, i) => (
           <span key={i} className={`h-5 w-5 rounded-full border-2 ${i < pin.length ? 'border-white bg-white' : 'border-white/40'}`} />
         ))}
       </div>
-      <p role="alert" className="mb-3 h-6 text-center text-base font-medium text-red-300">
+      <p role="alert" className="mb-3 h-6 text-center text-base font-medium text-red-300 short:mb-1">
         {error ?? ''}
       </p>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-3 short:gap-2">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
           <button key={d} type="button" disabled={disabled} onClick={() => press(d)} className={`${key} rounded-2xl bg-white/10 font-semibold active:bg-white/25 disabled:opacity-40`}>
             {d}

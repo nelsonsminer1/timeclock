@@ -132,7 +132,7 @@ Mount the tablet near the door at chest height, keep it plugged in, and make sur
 
 A Raspberry Pi 3 or newer works as the wall clock: on power-up it opens the time clock full screen, with no desktop to escape to.
 
-**You need:** the Pi and its power supply, a microSD card (16 GB or more), a screen, and a USB keyboard for setup.
+**You need:** the Pi and its power supply, a microSD card (16 GB or more), a screen, and a USB keyboard for setup. The time clock fits the 7" Raspberry Pi touch displays: on the original 800×480 one, the clock and PIN pad sit side by side.
 
 - **Screen:** a touchscreen is best, for example the official Raspberry Pi Touch Display or any HDMI touch monitor.
 - **No touchscreen?** A normal monitor plus a USB number pad works for clocking in: type the PIN, then press **Enter** for Clock In/Out. Admin then needs a mouse.
@@ -160,6 +160,8 @@ A Raspberry Pi 3 or newer works as the wall clock: on power-up it opens the time
    It installs Chromium and a small kiosk program, sets the Pi to sign in by itself and keep the screen on, and opens the time clock on power-up. When it says **Done**, type `sudo reboot`.
 4. **Set it up like a tablet.** The Pi restarts into the time clock. With the keyboard, sign in with the kiosk email and password, then follow step 5 from **Tap Admin** onwards.
 5. **Unplug the keyboard** (keep the number pad, if you use one). Mount the screen and keep the Pi on power and Wi-Fi.
+
+**Admin from your phone or computer.** The Pi's touchscreen has no keyboard for typing names, and **Share PDF** / **Share CSV** on the Pi would only save the file on the Pi itself. So for admin work (adding employees, timesheets, PDFs), open your time clock address on your phone or computer, sign in with the same kiosk email and password, and tap **Admin**. On a phone, Share PDF opens the share sheet; on a computer, it downloads the file. Fixing a punch or checking who's in works fine on the Pi's screen.
 
 To change something later, sign in from a computer with `ssh <username>@timeclock.local`. The kiosk only runs on the Pi's own screen. `sudo reboot` restarts it, and running the setup command again changes the address.
 

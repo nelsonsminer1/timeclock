@@ -14,6 +14,9 @@
   }
 }
 
+/* Short landscape screens, like the 7" Raspberry Pi display (800×480): clock and PIN pad side by side. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 600px));
+
 @utility pt-safe { padding-top: env(safe-area-inset-top); }
 @utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
 @utility px-safe {

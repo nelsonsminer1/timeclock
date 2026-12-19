@@ -226,12 +226,12 @@ function BigClock() {
   const p = zonedParts(now, tz);
   const [hm, ampm] = formatTime(now, tz).split(' ');
   return (
-    <div className="text-center lg:text-left">
-      <p className="num text-[min(22vw,11rem)] leading-none font-bold tracking-tight lg:text-[10rem]">
+    <div className="text-center short:text-left lg:text-left">
+      <p className="num text-[min(22vw,11rem)] leading-none font-bold tracking-tight short:text-[6rem] lg:text-[10rem]">
         {hm}
         <span className="ml-3 text-[0.32em] font-semibold text-white/70">{ampm}</span>
       </p>
-      <p className="mt-3 text-3xl font-medium text-white/80">
+      <p className="mt-3 text-3xl font-medium text-white/80 short:mt-1 short:text-xl">
         {DAYS[p.weekday]}, {MONTHS[p.month - 1]} {p.day}
       </p>
     </div>
@@ -243,10 +243,10 @@ function Home({ onPin, onNames, onAdmin }: { onPin: (pin: string) => Promise<boo
   return (
     <div className="flex min-h-full flex-col pb-safe">
       <TopBar onAdmin={onAdmin} />
-      <main className="flex flex-1 flex-col items-center justify-center gap-10 px-safe py-6 lg:flex-row lg:justify-around">
-        <div className="flex flex-col items-center gap-8 lg:items-start">
+      <main className="flex flex-1 flex-col items-center justify-center gap-10 px-safe py-6 short:flex-row short:justify-around short:gap-4 short:py-2 lg:flex-row lg:justify-around">
+        <div className="flex flex-col items-center gap-8 short:items-start short:gap-4 lg:items-start">
           <BigClock />
-          <Button variant="plain" className="min-h-16 px-8 text-xl" onClick={onNames}>
+          <Button variant="plain" className="min-h-16 px-8 text-xl short:min-h-12 short:px-6 short:text-lg" onClick={onNames}>
             Tap your name instead
           </Button>
         </div>
@@ -481,13 +481,16 @@ function AdminGate({ onCancel, onUnlock }: { onCancel: () => void; onUnlock: (s:
   return (
     <div className="flex min-h-full flex-col pb-safe">
       <TopBar />
-      <main className="flex flex-1 flex-col items-center justify-center gap-6 px-safe py-6">
-        <h1 className="text-3xl font-bold">Admin</h1>
-        {!navigator.onLine && <p className="text-amber-200">Admin needs an internet connection.</p>}
+      <main className="flex flex-1 flex-col items-center justify-center gap-6 px-safe py-6 short:flex-row short:justify-around short:py-2">
+        {/* Stacked: title, PIN pad, Cancel. Short screens: title and Cancel on the left, PIN pad on the right. */}
+        <div className="contents short:flex short:flex-col short:items-start short:gap-4">
+          <h1 className="text-3xl font-bold">Admin</h1>
+          {!navigator.onLine && <p className="text-amber-200">Admin needs an internet connection.</p>}
+          <Button variant="ghost" className="order-last short:order-none" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
         <PinPad length={{ min: 4, max: 8 }} label="Enter the admin PIN" onSubmit={submit} error={error} resetKey={reset} disabled={busy} size="md" />
-        <Button variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
       </main>
     </div>
   );
