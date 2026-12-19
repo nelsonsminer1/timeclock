@@ -16,7 +16,9 @@ export function Timesheets() {
   const s = overview.settings;
   const picker = usePeriodPicker();
   const period = picker.period;
-  const [report, setReport] = useState<Report | null>(null);
+  const [loaded, setReport] = useState<Report | null>(null);
+  // Only show numbers for the period on screen (not the previous one while the next loads).
+  const report = loaded && loaded.period.start === period.start ? loaded : null;
   const [error, setError] = useState<string | null>(null);
   const [shared, setShared] = useState<string | null>(null);
   const [who, setWho] = useState<string>('all');

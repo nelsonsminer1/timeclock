@@ -4,6 +4,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, fetchSnapshot, punchSender } from './api.ts';
+import { clockWentBack, noteLastSeen, readLastSeen, resetLastSeen, wallClockJumped } from './clock.ts';
 import { deviceIdOf, localDb, purgeSynced, type KioskEmployee, type QueuedPunch, type Snapshot } from './local.ts';
 import { currentStatus, latestPunch, type Status } from './status.ts';
 import { syncQueue } from './sync.ts';
@@ -14,6 +15,8 @@ interface KioskState {
   queue: QueuedPunch[];
   online: boolean;
   notKiosk: boolean;
+  /** False when the device clock was reset (e.g. a Pi restarted offline); punches wait until the server confirms the time. */
+  clockOk: boolean;
   deviceId: string;
   /** Device time corrected by the server clock, in UTC ms. */
   now(): number;
@@ -34,6 +37,13 @@ export function useKiosk(): KioskState {
 const SNAPSHOT = 'snapshot';
 const SKEW = 'skewMs';
 const LOOP_MS = 30_000;
+const CLOCK_CHECK_MS = 5_000;
+
+export class ClockNotSetError extends Error {
+  constructor() {
+    super('The tablet’s clock isn’t set yet.');
+  }
+}
 
 export function KioskProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
@@ -41,6 +51,12 @@ export function KioskProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(navigator.onLine);
   const [notKiosk, setNotKiosk] = useState(false);
   const skew = useRef(0);
+  const [clockOk, setClockOkState] = useState(true);
+  const clockOkRef = useRef(true);
+  const setClockOk = useCallback((ok: boolean) => {
+    clockOkRef.current = ok;
+    setClockOkState(ok);
+  }, []);
   const deviceId = useMemo(() => deviceIdOf(), []);
   const queue = useLiveQuery(() => localDb.queue.toArray(), [], [] as QueuedPunch[]);
 
@@ -48,9 +64,10 @@ export function KioskProvider({ children }: { children: ReactNode }) {
     (async () => {
       setSnapshot((await localDb.get<Snapshot>(SNAPSHOT)) ?? null);
       skew.current = (await localDb.get<number>(SKEW)) ?? 0;
+      setClockOk(!clockWentBack(Date.now() + skew.current, readLastSeen()));
       setLoaded(true);
     })();
-  }, []);
+  }, [setClockOk]);
 
   const refresh = useCallback(async () => {
     const t0 = Date.now();
@@ -62,6 +79,8 @@ export function KioskProvider({ children }: { children: ReactNode }) {
       await localDb.set(SNAPSHOT, snap);
       await localDb.set(SKEW, skew.current);
       await purgeSynced(localDb, t0);
+      resetLastSeen(Date.now() + skew.current);
+      setClockOk(true);
       setSnapshot(snap);
       setOnline(true);
       setNotKiosk(false);
@@ -70,7 +89,7 @@ export function KioskProvider({ children }: { children: ReactNode }) {
       else if (!(e instanceof ApiError) || e.network) setOnline(false);
       else console.error(e);
     }
-  }, []);
+  }, [setClockOk]);
 
   const sync = useCallback(async () => {
     const r = await syncQueue(localDb, punchSender, deviceId);
@@ -100,14 +119,39 @@ export function KioskProvider({ children }: { children: ReactNode }) {
 
   const now = useCallback(() => Date.now() + skew.current, []);
 
+  // Watch the device clock: re-check with the server when it jumps, and stop
+  // taking punches if it went back to before a time this device already saw.
+  useEffect(() => {
+    if (!loaded) return;
+    let wall = Date.now();
+    let mono = performance.now();
+    const id = setInterval(() => {
+      const w = Date.now();
+      const m = performance.now();
+      if (wallClockJumped(wall, mono, w, m) && navigator.onLine) void refresh();
+      wall = w;
+      mono = m;
+      const t = w + skew.current;
+      if (clockWentBack(t, readLastSeen())) setClockOk(false);
+      else if (clockOkRef.current) noteLastSeen(t);
+    }, CLOCK_CHECK_MS);
+    return () => clearInterval(id);
+  }, [loaded, refresh, setClockOk]);
+
   const punch = useCallback(
     async (emp: KioskEmployee, kind: 'in' | 'out') => {
+      const at = now();
+      if (!clockOkRef.current || clockWentBack(at, readLastSeen())) {
+        setClockOk(false);
+        throw new ClockNotSetError();
+      }
+      noteLastSeen(at);
       const q: QueuedPunch = {
         id: crypto.randomUUID(),
         employeeId: emp.id,
         employeeName: emp.name,
         kind,
-        at: now(),
+        at,
         createdAt: Date.now(),
         attempts: 0,
         syncedAt: null,
@@ -118,7 +162,7 @@ export function KioskProvider({ children }: { children: ReactNode }) {
       void sync();
       return q;
     },
-    [now, sync]
+    [now, sync, setClockOk]
   );
 
   const statusOf = useCallback(
@@ -129,6 +173,6 @@ export function KioskProvider({ children }: { children: ReactNode }) {
     [queue, now, snapshot]
   );
 
-  const value: KioskState = { loaded, snapshot, queue, online, notKiosk, deviceId, now, refresh, sync, punch, statusOf };
+  const value: KioskState = { loaded, snapshot, queue, online, notKiosk, clockOk, deviceId, now, refresh, sync, punch, statusOf };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

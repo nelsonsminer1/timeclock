@@ -67,6 +67,21 @@ export function Kiosk() {
 
   const tz = settings.time_zone;
 
+  if (!k.clockOk && view.k !== 'admin' && view.k !== 'admin-pin') {
+    return (
+      <div className="flex min-h-full flex-col pb-safe">
+        <TopBar />
+        <main className="flex flex-1 flex-col items-center justify-center px-safe py-10 text-center">
+          <h1 className="text-4xl font-bold">Waiting for the correct time</h1>
+          <p className="mt-4 max-w-xl text-xl text-white/75">
+            This clock restarted without the internet, so its time may be wrong. Clocking in and out starts again as soon as it’s back online.
+          </p>
+          <p className="mt-4 max-w-xl text-lg text-white/60">Starting or ending a shift right now? Tell your manager the time so they can add it.</p>
+        </main>
+      </div>
+    );
+  }
+
   switch (view.k) {
     case 'admin':
       return <Admin session={view.session} onLock={home} />;
@@ -84,7 +99,13 @@ export function Kiosk() {
           onCancel={home}
           onPunch={async (kind) => {
             const status = k.statusOf(view.emp);
-            const q = await k.punch(view.emp, kind);
+            let q;
+            try {
+              q = await k.punch(view.emp, kind);
+            } catch {
+              home(); // the clock isn't set: the waiting screen explains
+              return;
+            }
             setView({
               k: 'done',
               name: view.emp.name,
@@ -345,7 +366,8 @@ function Action({
           type="button"
           onClick={go}
           disabled={busy}
-          className={`h-40 w-full max-w-xl rounded-3xl text-5xl font-extrabold shadow-xl transition-transform active:scale-[0.98] disabled:opacity-60 ${
+          autoFocus // so Enter on a USB number pad presses it
+          className={`h-40 w-full outline-none max-w-xl rounded-3xl text-5xl font-extrabold shadow-xl transition-transform active:scale-[0.98] disabled:opacity-60 ${
             kind === 'in' ? 'bg-emerald-500 text-emerald-950' : 'bg-orange-400 text-orange-950'
           }`}
         >

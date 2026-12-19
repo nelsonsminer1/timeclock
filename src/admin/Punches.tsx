@@ -53,7 +53,10 @@ export function Punches({ initialEmployee }: { initialEmployee: string | null })
   const [employeeId, setEmployeeId] = useState(initialEmployee ?? overview.employees.find((e) => e.active)?.id ?? overview.employees[0]?.id ?? '');
   const picker = usePeriodPicker();
   const period = picker.period;
-  const [punches, setPunches] = useState<ServerPunch[] | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; list: ServerPunch[] } | null>(null);
+  const key = `${employeeId}|${period.start}`;
+  // Only use punches loaded for the person and period on screen.
+  const punches = loaded?.key === key ? loaded.list : null;
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const employee = overview.employees.find((e) => e.id === employeeId);
@@ -62,14 +65,14 @@ export function Punches({ initialEmployee }: { initialEmployee: string | null })
     if (!employeeId) return;
     setError(null);
     try {
-      setPunches(await run(adminApi.punches(token, employeeId, period.startMs - 2 * MS_DAY, period.endMs + 2 * MS_DAY)));
+      const list = await run(adminApi.punches(token, employeeId, period.startMs - 2 * MS_DAY, period.endMs + 2 * MS_DAY));
+      setLoaded({ key: `${employeeId}|${period.start}`, list });
     } catch (e) {
       setError(friendly(e));
     }
   }, [employeeId, period.startMs, period.endMs, run, token]);
 
   useEffect(() => {
-    setPunches(null);
     void load();
   }, [load]);
 

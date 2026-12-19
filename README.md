@@ -43,7 +43,7 @@ Timesheets are worked out on the tablet from the punches in the database, so the
 
 ## Setup, step by step
 
-Plan on about 30 minutes. You'll need a computer for setup, and the tablet at the end. Steps 1–6 are all you need; the Google Sheet steps after them are optional.
+Plan on about 30 minutes. You'll need a computer for setup, and the tablet (or a Raspberry Pi) at the end. Steps 1–6 are all you need; the Google Sheet steps after them are optional.
 
 ### 1. Create the Supabase project
 
@@ -127,6 +127,43 @@ Netlify → **Add new site → Import an existing project**, pick the repository
 4. To leave: hold **Back** and **Overview** together (or swipe up and hold), then enter the device PIN.
 
 Mount the tablet near the door at chest height, keep it plugged in, and make sure it's on the office Wi-Fi.
+
+### Raspberry Pi instead of a tablet
+
+A Raspberry Pi 3 or newer works as the wall clock: on power-up it opens the time clock full screen, with no desktop to escape to.
+
+**You need:** the Pi and its power supply, a microSD card (16 GB or more), a screen, and a USB keyboard for setup.
+
+- **Screen:** a touchscreen is best, for example the official Raspberry Pi Touch Display or any HDMI touch monitor.
+- **No touchscreen?** A normal monitor plus a USB number pad works for clocking in: type the PIN, then press **Enter** for Clock In/Out. Admin then needs a mouse.
+
+1. **Prepare the card on a computer.** Install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) and choose:
+   - **Device:** your Pi model.
+   - **OS:** Raspberry Pi OS (other) → **Raspberry Pi OS Lite (64-bit)**.
+   - **Storage:** your microSD card. Writing **erases** it.
+
+   When it offers **OS customisation**, choose **Edit settings** and set:
+   - **hostname:** `timeclock`
+   - a **username and password**
+   - your office **Wi-Fi**
+   - time zone **America/New_York**
+   - under **Services**, **Enable SSH** (password authentication)
+
+   Then write the card.
+2. **Start the Pi.** Put the card in, connect the screen and keyboard, and plug in the power. The first start takes a few minutes. Sign in at the text prompt with the username and password from step 1.
+3. **Run the setup** by typing this, with your own address in both places (all on one line):
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/<your-username>/<repository-name>/main/scripts/raspberry-pi-kiosk.sh | bash -s -- https://<your-username>.github.io/<repository-name>/
+   ```
+
+   It installs Chromium and a small kiosk program, sets the Pi to sign in by itself and keep the screen on, and opens the time clock on power-up. When it says **Done**, type `sudo reboot`.
+4. **Set it up like a tablet.** The Pi restarts into the time clock. With the keyboard, sign in with the kiosk email and password, then follow step 5 from **Tap Admin** onwards.
+5. **Unplug the keyboard** (keep the number pad, if you use one). Mount the screen and keep the Pi on power and Wi-Fi.
+
+To change something later, sign in from a computer with `ssh <username>@timeclock.local`. The kiosk only runs on the Pi's own screen. `sudo reboot` restarts it, and running the setup command again changes the address.
+
+> **About the Pi's clock:** a Raspberry Pi has no battery-backed clock (except a Pi 5 with its clock battery). It sets its time from the internet. If it restarts while the internet is down, for example after a power cut, its clock can come back wrong. When the time clock notices this, it shows **Waiting for the correct time** and doesn't take punches until it's back online, so no punch gets a wrong time. To avoid even that short wait, add a real-time clock board (for example one with a DS3231 chip) or use a Pi 5 with its clock battery.
 
 ---
 
@@ -242,6 +279,8 @@ These rules are tested in [`supabase/functions/_shared/hours.test.ts`](supabase/
 | `Wrong or missing CRON_SECRET` in the function logs | The `CRON_SECRET` secret must match what `schedule.sql` printed. Re-run its last line to see it again. |
 | `No service key` | Add an Edge Function secret `SERVICE_ROLE_KEY` with your secret (service_role) key. |
 | No new tab in the sheet | **Admin → Timesheets → Google Sheet** lists each run. Supabase → **Integrations → Cron** shows the daily job and its runs. Make sure the pay period start date is set. |
+| **Waiting for the correct time** on the screen | The device restarted without the internet and its clock may be wrong. It clears by itself once it's back online. Check the Wi-Fi. |
+| Raspberry Pi shows a text prompt instead of the time clock | Sign in over SSH and run the setup command again (Raspberry Pi section, step 3), then `sudo reboot`. |
 | A punch "needs admin" | The server refused it (e.g. the tablet's clock was far off). **Admin → Now → This tablet** shows it, with Retry and Discard. |
 
 ## For developers
@@ -264,4 +303,5 @@ npm run build                # app in dist/, plus dist/pay-report.js (the functi
 | `src/lib/` | Supabase calls, offline storage and sync queue, PIN checks, status |
 | `src/screens/Kiosk.tsx` | Clock, PIN pad, names, Clock In/Out, confirmation |
 | `src/admin/` | Now, Timesheets, Punches, Employees, Edit log, Settings |
+| `scripts/raspberry-pi-kiosk.sh` | Sets up a Raspberry Pi as the wall clock |
 | `test-db/` | SQL tests and a minimal stand-in for Supabase's built-in schemas |
