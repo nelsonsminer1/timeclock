@@ -4,6 +4,7 @@
 #   PGHOST=localhost PGUSER=postgres npm run test:db
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bash test-db/check-where.sh
 DB=${TEST_DB:-timeclock_test}
 export PGOPTIONS="-c client_min_messages=warning"
 psql -q -v ON_ERROR_STOP=1 -d postgres -c "drop database if exists $DB" -c "create database $DB"

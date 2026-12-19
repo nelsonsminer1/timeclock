@@ -298,7 +298,7 @@ begin
     insert into public.admin_login_failures (user_id) values (auth.uid());
     return jsonb_build_object('ok', false, 'error', 'wrong_pin', 'tries_left', greatest(0, 4 - v_fails));
   end if;
-  delete from public.admin_login_failures;
+  delete from public.admin_login_failures where id is not null; -- Supabase refuses a DELETE without WHERE
   return private.new_admin_session(a);
 end $$;
 

@@ -58,7 +58,7 @@ Plan on about 30 minutes. You'll need a computer for setup, and the tablet (or a
 
 1. Open **SQL Editor → New query**.
 2. Open [`supabase/migrations/20261218000000_timeclock.sql`](supabase/migrations/20261218000000_timeclock.sql) from this repository, copy **all** of it, paste it into the editor and click **Run**. You should see "Success. No rows returned."
-3. Click **New query** again and do the same with [`supabase/migrations/20261219000000_punch_notes.sql`](supabase/migrations/20261219000000_punch_notes.sql) (work notes).
+3. Click **New query** again and do the same with each of the other files in [`supabase/migrations`](supabase/migrations), in order: [`20261219000000_punch_notes.sql`](supabase/migrations/20261219000000_punch_notes.sql) (work notes), then [`20261219120000_admin_login_fix.sql`](supabase/migrations/20261219120000_admin_login_fix.sql) (admin sign-in fix).
 
 This creates the tables and the functions the app uses. Run the files in order (oldest date first). Each is safe to run again.
 
@@ -289,6 +289,7 @@ These rules are tested in [`supabase/functions/_shared/hours.test.ts`](supabase/
 | No new tab in the sheet | **Admin → Timesheets → Google Sheet** lists each run. Supabase → **Integrations → Cron** shows the daily job and its runs. Make sure the pay period start date is set. |
 | **Waiting for the correct time** on the screen | The device restarted without the internet and its clock may be wrong. It clears by itself once it's back online. Check the Wi-Fi. |
 | Raspberry Pi shows a text prompt instead of the time clock | Sign in over SSH and run the setup command again (Raspberry Pi section, step 3), then `sudo reboot`. |
+| Admin PIN gives "DELETE requires a WHERE clause" | Run `supabase/migrations/20261219120000_admin_login_fix.sql` in the Supabase SQL Editor (step 2.3), then try the PIN again. |
 | No **Add a note** button | Run `supabase/migrations/20261219000000_punch_notes.sql` in the Supabase SQL Editor (step 2.3). The button appears within a minute. |
 | A punch "needs admin" | The server refused it (e.g. the tablet's clock was far off). **Admin → Now → This tablet** shows it, with Retry and Discard. |
 
@@ -299,7 +300,7 @@ npm install
 cp .env.example .env.local   # fill in your Supabase URL and key
 npm run dev                  # http://localhost:5173
 npm test                     # hours/overtime math, timesheets, PDF, Sheets client, offline queue
-npm run test:db              # migration + database functions on a local Postgres (needs psql as superuser)
+npm run test:db              # migrations + database functions on a local Postgres (needs psql as superuser)
 npm run build                # app in dist/, plus dist/pay-report.js (the function bundled into one file)
 ```
 
