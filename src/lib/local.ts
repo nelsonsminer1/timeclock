@@ -3,6 +3,7 @@
 // the queue of punches not yet sent to Supabase.
 
 import Dexie, { type Table } from 'dexie';
+import { ACTIVE } from './project.ts';
 
 export interface LastPunch {
   id: string;
@@ -66,7 +67,7 @@ export class LocalDB extends Dexie {
   }
 }
 
-export const localDb = new LocalDB();
+export const localDb = new LocalDB(ACTIVE.dbName); // one per company project
 
 /** Synced punches can go once a snapshot fetched after they synced has them. */
 export async function purgeSynced(db: LocalDB, snapshotFetchedAt: number) {

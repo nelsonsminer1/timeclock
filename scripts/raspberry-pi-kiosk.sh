@@ -6,6 +6,8 @@
 #
 # Run it on the Pi as your normal user (not with sudo), with your app address:
 #   curl -fsSL https://raw.githubusercontent.com/<you>/<repo>/main/scripts/raspberry-pi-kiosk.sh | bash -s -- https://<you>.github.io/<repo>/
+# For another company, use its setup link (Admin -> Settings) in single quotes:
+#   ... | bash -s -- 'https://<you>.github.io/<repo>/#setup=...'
 # Safe to run again (for example, to change the address).
 
 set -euo pipefail
@@ -20,6 +22,10 @@ case "$URL" in
   https://*) ;;
   *) fail "Add your time clock's address after the command, e.g. ... | bash -s -- https://<you>.github.io/<repo>/" ;;
 esac
+# The address (or a company's setup link, .../#setup=...) goes into a script
+# below, so allow only characters a web address needs.
+[[ "$URL" =~ ^https://[A-Za-z0-9._~:/?#@%+=-]+$ ]] || fail "That address has unexpected characters. Copy it again (put it in single quotes)."
+
 [ "$(id -u)" -ne 0 ] || fail "Run this as your normal user, without sudo. It asks for sudo itself when needed."
 command -v apt-get >/dev/null || fail "This script is for Raspberry Pi OS."
 

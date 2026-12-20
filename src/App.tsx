@@ -2,11 +2,68 @@ import { useEffect, useState } from 'react';
 import { Button, ErrorText, Field } from './components/ui.tsx';
 import { friendly, isKiosk, supabase } from './lib/api.ts';
 import { KioskProvider, useKiosk } from './lib/kiosk.tsx';
+import { ACTIVE, parseSetup, sameProject, type Project } from './lib/project.ts';
+import { clearSetupHash, signedInHere, switchProject, unsentCount } from './lib/switch.ts';
+import { CompanyForm, SwitchFromLink } from './screens/Company.tsx';
 import { Kiosk } from './screens/Kiosk.tsx';
 
+type Setup = { project: Project } | { bad: true } | null;
+
+function readSetupHash(): Setup {
+  if (!location.hash.startsWith('#setup=')) return null;
+  const project = parseSetup(location.hash);
+  return project ? { project } : { bad: true };
+}
+
 export function App() {
+  const [setup, setSetup] = useState<Setup>(readSetupHash);
+  useEffect(() => {
+    const onHash = () => setSetup(readSetupHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  if (setup) return <SetupLink setup={setup} onDone={() => setSetup(null)} />;
   if (!supabase) return <NotConfigured />;
   return <Connected />;
+}
+
+/** A setup link was opened: use that company's project on this device. */
+function SetupLink({ setup, onDone }: { setup: NonNullable<Setup>; onDone: () => void }) {
+  const [ask, setAsk] = useState(false);
+  const [unsent, setUnsent] = useState(0);
+  useEffect(() => {
+    if ('bad' in setup) return;
+    if (sameProject(setup.project, ACTIVE.project)) {
+      clearSetupHash(); // already set up for this company (a Pi opens its link at every start)
+      onDone();
+    } else if (signedInHere()) {
+      setAsk(true);
+    } else {
+      void unsentCount().then((n) => (n > 0 ? setUnsent(n) : switchProject(setup.project)));
+    }
+  }, [setup, onDone]);
+
+  const keep = () => {
+    clearSetupHash();
+    onDone();
+  };
+  if ('bad' in setup) {
+    return (
+      <Page title="That setup link didn’t work">
+        <p className="mb-6 text-lg text-white/75">Part of the link is missing. Copy the whole link again from Admin → Settings on a device that’s already set up.</p>
+        <Button onClick={keep}>Continue</Button>
+      </Page>
+    );
+  }
+  if (unsent > 0) {
+    return (
+      <Page title="Not switched yet">
+        <p className="mb-6 text-lg text-white/75">{unsent} punches on this device haven’t been sent yet. Connect it to the internet first, then open the setup link again.</p>
+        <Button onClick={keep}>Continue</Button>
+      </Page>
+    );
+  }
+  return ask ? <SwitchFromLink project={setup.project} onCancel={onDone} /> : null;
 }
 
 function Connected() {
@@ -50,10 +107,12 @@ function Page({ title, children }: { title: string; children: React.ReactNode })
 function NotConfigured() {
   return (
     <Page title="Almost there">
-      <p className="text-lg text-white/75">
-        This copy of the time clock doesn’t know which Supabase project to use. Set <code className="rounded bg-white/10 px-1">VITE_SUPABASE_URL</code> and{' '}
-        <code className="rounded bg-white/10 px-1">VITE_SUPABASE_ANON_KEY</code> and build again (README step 4).
+      <p className="mb-6 text-lg text-white/75">
+        This device doesn’t know which company’s database to use yet. Open your company’s setup link, or enter its Supabase project below. (Or set{' '}
+        <code className="rounded bg-white/10 px-1">VITE_SUPABASE_URL</code> and <code className="rounded bg-white/10 px-1">VITE_SUPABASE_ANON_KEY</code> and build again, README step
+        4.)
       </p>
+      <CompanyForm />
     </Page>
   );
 }
@@ -63,6 +122,7 @@ function ConnectTablet({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [otherCompany, setOtherCompany] = useState(false);
 
   const connect = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,6 +142,15 @@ function ConnectTablet({ onDone }: { onDone: () => void }) {
     onDone();
   };
 
+  if (otherCompany) {
+    return (
+      <Page title="Set up a different company">
+        <p className="mb-6 text-lg text-white/75">Paste the company’s setup link, or enter its Supabase project.</p>
+        <CompanyForm onCancel={() => setOtherCompany(false)} />
+      </Page>
+    );
+  }
+
   return (
     <Page title="Connect this tablet">
       <p className="mb-6 text-lg text-white/75">Sign in once with the tablet’s kiosk account (README step 3). It stays signed in, even through Wi-Fi outages.</p>
@@ -97,6 +166,9 @@ function ConnectTablet({ onDone }: { onDone: () => void }) {
           {busy ? 'Connecting…' : 'Connect'}
         </Button>
       </form>
+      <Button variant="ghost" className="mt-6 w-full" onClick={() => setOtherCompany(true)}>
+        Set up a different company
+      </Button>
     </Page>
   );
 }

@@ -173,6 +173,20 @@ To change something later, sign in from a computer with `ssh <username>@timecloc
 
 ---
 
+## More than one company
+
+One time clock website can serve several companies, each with its **own Supabase project**, so their employees, PINs and hours never mix. App updates reach every company at once.
+
+1. **Create the company's Supabase project** and do steps 1–3 in it: the project, every file in `supabase/migrations`, the kiosk user and its registration, and sign-ups off. Skip step 4: the website already exists. If it's a client's company, create the project in **their** Supabase account and have them invite you, so the data belongs to them. (Supabase's free plan allows 2 projects per account.)
+2. **Make the company's setup link.** On any device that's set up, go to **Admin → Settings → Switch to a different company…**. A device that isn't signed in has **Set up a different company** on its sign-in screen instead. Enter the new project's **Project URL** (Project Settings → Data API) and **publishable key** (Project Settings → API Keys), then tap **Check**. Copy the **setup link** it shows and keep it somewhere safe. Tap **Back** if this device should stay with your company.
+3. **On each of that company's devices,** open the setup link once, then sign in with that company's kiosk email and password. On a Raspberry Pi, use the setup link as the address in the setup command (step 3), inside single quotes: `... | bash -s -- 'https://<you>.github.io/<repo>/#setup=...'`.
+
+Each company's devices show that company's setup link in **Admin → Settings → Set up another tablet**.
+
+- **Switching a device in use to another company** needs the current company's admin PIN. It's refused while punches are still waiting to be sent, so none are lost.
+- **Database updates:** when a new file appears in `supabase/migrations`, run it in **every** company's Supabase project.
+- **Google Sheet (optional):** deploy the function separately in each company's project (G1–G3).
+
 ## Optional: copy timesheets to a Google Sheet
 
 Skip this if the tablet is enough. If you set it up, a small Supabase function copies each pay period to its own tab in a Google Sheet the morning after the period ends.
@@ -290,6 +304,8 @@ These rules are tested in [`supabase/functions/_shared/hours.test.ts`](supabase/
 | **Waiting for the correct time** on the screen | The device restarted without the internet and its clock may be wrong. It clears by itself once it's back online. Check the Wi-Fi. |
 | Raspberry Pi shows a text prompt instead of the time clock | Sign in over SSH and run the setup command again (Raspberry Pi section, step 3), then `sudo reboot`. |
 | Admin PIN gives "DELETE requires a WHERE clause" | Run `supabase/migrations/20261219120000_admin_login_fix.sql` in the Supabase SQL Editor (step 2.3), then try the PIN again. |
+| "Switch to a different company?" | A setup link for another company was opened. Tap **Cancel and keep …** unless you meant to move this device. |
+| "That setup link didn't work" | Part of the link is missing. Copy the whole link again from **Admin → Settings**. |
 | No **Add a note** button | Run `supabase/migrations/20261219000000_punch_notes.sql` in the Supabase SQL Editor (step 2.3). The button appears within a minute. |
 | A punch "needs admin" | The server refused it (e.g. the tablet's clock was far off). **Admin → Now → This tablet** shows it, with Retry and Discard. |
 
@@ -312,6 +328,7 @@ npm run build                # app in dist/, plus dist/pay-report.js (the functi
 | `supabase/functions/_shared/` | Hours engine, pay periods, time zones, timesheet (CSV/Sheet/PDF), Google client. Shared by the app and the function. |
 | `supabase/functions/pay-report/index.ts` | The optional Edge Function (Google Sheet) |
 | `src/lib/` | Supabase calls, offline storage and sync queue, PIN checks, status |
+| `src/lib/project.ts`, `src/screens/Company.tsx` | Which company's project a device uses; setup links |
 | `src/screens/Kiosk.tsx` | Clock, PIN pad, names, Clock In/Out, work notes, confirmation |
 | `src/components/TouchKeyboard.tsx` | The on-screen keyboard for notes |
 | `src/admin/` | Now, Timesheets, Punches, Employees, Edit log, Settings |

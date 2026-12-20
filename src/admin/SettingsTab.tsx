@@ -5,6 +5,8 @@ import { Button, ErrorText, Field, Modal, Toggle } from '../components/ui.tsx';
 import { adminApi, client, friendly } from '../lib/api.ts';
 import { useKiosk } from '../lib/kiosk.tsx';
 import { localDb } from '../lib/local.ts';
+import { ACTIVE } from '../lib/project.ts';
+import { CompanyForm, SetupLinkBox } from '../screens/Company.tsx';
 import { Section, useAdmin } from './Admin.tsx';
 
 const ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu'];
@@ -188,6 +190,7 @@ function Tablet() {
   const kiosk = useKiosk();
   const { lock } = useAdmin();
   const [confirm, setConfirm] = useState(false);
+  const [other, setOther] = useState(false);
   const pending = kiosk.queue.filter((q) => q.syncedAt === null).length;
 
   const disconnect = async () => {
@@ -204,10 +207,31 @@ function Tablet() {
         <p>
           Tablet name: <span className="font-mono">{kiosk.deviceId}</span>
         </p>
-        <Button variant="danger" onClick={() => setConfirm(true)}>
-          Disconnect this tablet…
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button onClick={() => setOther(true)}>Switch to a different company…</Button>
+          <Button variant="danger" onClick={() => setConfirm(true)}>
+            Disconnect this tablet…
+          </Button>
+        </div>
       </div>
+      {ACTIVE.project && (
+        <div className="mt-4 space-y-2 rounded-2xl bg-white/5 p-5 text-white/80">
+          <h3 className="font-semibold text-white">Set up another tablet for {kiosk.snapshot?.settings.company_name ?? 'this company'}</h3>
+          <SetupLinkBox project={ACTIVE.project} />
+        </div>
+      )}
+      {other && (
+        <Modal title="Switch to a different company" onClose={() => setOther(false)}>
+          <p className="mb-4 text-white/75">
+            This device will be signed out of {kiosk.snapshot?.settings.company_name ?? 'this company'} and set up for the other one. Paste that company’s setup link, or enter its Supabase project.
+          </p>
+          {pending > 0 ? (
+            <p className="rounded-lg bg-red-500/15 px-3 py-2 text-red-200">{pending} punches haven’t synced yet. Connect to the internet first.</p>
+          ) : (
+            <CompanyForm onCancel={() => setOther(false)} />
+          )}
+        </Modal>
+      )}
       {confirm && (
         <Modal title="Disconnect this tablet?" onClose={() => setConfirm(false)}>
           <p className="mb-4">This signs the tablet out of Supabase and erases what it stores. Clocking in stops until it’s connected again.</p>

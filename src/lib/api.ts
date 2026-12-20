@@ -3,15 +3,13 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { LastPunch, Snapshot } from './local.ts';
+import { ACTIVE } from './project.ts';
 import { SendError, type PunchSender } from './sync.ts';
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const key = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) as string | undefined;
-
-export const supabase: SupabaseClient | null =
-  url && key
-    ? createClient(url, key, { auth: { storageKey: 'timeclock-auth', persistSession: true, autoRefreshToken: true } })
-    : null;
+// The company's project this device uses: built in, or chosen with a setup link.
+export const supabase: SupabaseClient | null = ACTIVE.project
+  ? createClient(ACTIVE.project.url, ACTIVE.project.key, { auth: { storageKey: ACTIVE.authKey, persistSession: true, autoRefreshToken: true } })
+  : null;
 
 export function client(): SupabaseClient {
   if (!supabase) throw new Error('Supabase is not configured');
