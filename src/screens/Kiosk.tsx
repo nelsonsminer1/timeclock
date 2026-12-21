@@ -121,6 +121,7 @@ export function Kiosk() {
           kind={k.statusOf(view.emp).state === 'in' ? 'out' : 'in'}
           note={view.note}
           onChange={(note) => setView({ ...view, note })}
+          clients={!!settings.client_hours}
           onBack={() => setView({ k: 'action', emp: view.emp, note: view.note })}
           onPunch={(kind) => doPunch(view.emp, kind, view.note)}
         />
@@ -134,6 +135,7 @@ export function Kiosk() {
           now={k.now}
           note={view.note ?? ''}
           canNote={!!settings.notes}
+          noteLabel={settings.client_hours ? 'Add clients & hours' : 'Add a note'}
           onNote={() => setView({ k: 'note', emp: view.emp, note: view.note ?? '' })}
           onCancel={home}
           onPunch={(kind) => doPunch(view.emp, kind, view.note ?? '')}
@@ -348,6 +350,7 @@ function Action({
   now,
   note,
   canNote,
+  noteLabel,
   onNote,
   onPunch,
   onCancel
@@ -358,6 +361,7 @@ function Action({
   now: () => number;
   note: string;
   canNote: boolean;
+  noteLabel: string;
   onNote: () => void;
   onPunch: (kind: 'in' | 'out') => Promise<void>;
   onCancel: () => void;
@@ -404,7 +408,7 @@ function Action({
         <div className="flex w-full max-w-xl flex-wrap items-center justify-center gap-3">
           {canNote && (
             <Button variant="plain" className="min-h-16 max-w-full flex-1 px-6 text-xl short:min-h-12" onClick={onNote}>
-              <span className="truncate">{note ? `Note: ${note}` : 'Add a note'}</span>
+              <span className="truncate">{note ? `Note: ${note}` : noteLabel}</span>
             </Button>
           )}
           <Button variant="ghost" className="min-h-16 px-6 text-lg short:min-h-12" onClick={onCancel}>
@@ -420,6 +424,7 @@ function NoteEntry({
   emp,
   kind,
   note,
+  clients,
   onChange,
   onBack,
   onPunch
@@ -427,6 +432,7 @@ function NoteEntry({
   emp: KioskEmployee;
   kind: 'in' | 'out';
   note: string;
+  clients: boolean;
   onChange: (note: string) => void;
   onBack: () => void;
   onPunch: (kind: 'in' | 'out') => Promise<void>;
@@ -448,7 +454,7 @@ function NoteEntry({
     <div className="flex min-h-full flex-col gap-3 px-safe pt-safe pb-safe short:gap-2">
       <div className="flex items-center justify-between gap-3 pt-3 short:pt-2">
         <h1 className="truncate text-2xl font-bold short:text-xl">
-          {emp.name}: what did you work on{kind === 'in' ? ' or plan to' : ''}?
+          {clients ? `${emp.name}: which clients, and how long?` : `${emp.name}: what did you work on${kind === 'in' ? ' or plan to' : ''}?`}
         </h1>
         <Button variant="plain" className="shrink-0 px-6 text-lg short:min-h-10" onClick={onBack}>
           Back
@@ -463,7 +469,7 @@ function NoteEntry({
             aria-multiline="true"
             className="h-28 overflow-y-auto rounded-2xl bg-white px-4 py-3 text-xl break-words whitespace-pre-wrap text-slate-900 short:h-20 short:py-2 short:text-lg"
           >
-            {note || <span className="text-slate-400">Type with the keys below</span>}
+            {note || <span className="text-slate-400">{clients ? 'Like: Smith 3 hrs, Jones 7-11' : 'Type with the keys below'}</span>}
             <span className="ml-0.5 inline-block h-6 w-0.5 animate-pulse bg-slate-900 align-middle" aria-hidden />
           </div>
           <span className="absolute right-3 bottom-1 text-xs text-slate-400">

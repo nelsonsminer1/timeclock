@@ -58,7 +58,7 @@ Plan on about 30 minutes. You'll need a computer for setup, and the tablet (or a
 
 1. Open **SQL Editor → New query**.
 2. Open [`supabase/migrations/20261218000000_timeclock.sql`](supabase/migrations/20261218000000_timeclock.sql) from this repository, copy **all** of it, paste it into the editor and click **Run**. You should see "Success. No rows returned."
-3. Click **New query** again and do the same with each of the other files in [`supabase/migrations`](supabase/migrations), in order: [`20261219000000_punch_notes.sql`](supabase/migrations/20261219000000_punch_notes.sql) (work notes), then [`20261219120000_admin_login_fix.sql`](supabase/migrations/20261219120000_admin_login_fix.sql) (admin sign-in fix).
+3. Click **New query** again and do the same with each of the other files in [`supabase/migrations`](supabase/migrations), in order: [`20261219000000_punch_notes.sql`](supabase/migrations/20261219000000_punch_notes.sql) (work notes), then [`20261219120000_admin_login_fix.sql`](supabase/migrations/20261219120000_admin_login_fix.sql) (admin sign-in fix), then [`20261221000000_client_hours.sql`](supabase/migrations/20261221000000_client_hours.sql) (hours by client).
 
 This creates the tables and the functions the app uses. Run the files in order (oldest date first). Each is safe to run again.
 
@@ -257,6 +257,15 @@ Your Edge Function secrets should now be `GOOGLE_SERVICE_ACCOUNT` and `CRON_SECR
 
 **Share PDF** makes a printable timesheet (totals, items to review and every clock-in and clock-out with its work notes). **Share CSV** gives two spreadsheet files: the totals, and every clock-in and clock-out with a **Work notes** column. Both open the tablet's share sheet, so you can **Save to Files**, AirDrop, print or send them to whoever runs payroll. If you fix a punch, the timesheet updates right away.
 
+**Hours by client (optional):** turn on **Admin → Settings → Hours by client**. Employees then tap **Add clients & hours** and write each client with their time:
+
+- hours: `Smith 3 hrs, Jones 5 hrs` (also `2.5h`, `2h 30m`, `1:30 hrs`, `45 min`)
+- start and finish: `Smith 7-11, Jones 11:30-4` (am/pm optional)
+- one client all day: just `Smith`
+- a description can follow the time: `Smith 3h brakes, Jones 5h oil change`
+
+**Admin → Timesheets → Hours by client** shows each client's hours for the pay period; tap a client to see who worked on it. Capital letters, punctuation and a trailing "s" don't matter ("Smith", "smith", "Smiths" are one client). A few minutes' difference from the shift (lunch, rounding) is spread between that shift's clients, so the client totals plus **Not given to a client** always equal the payroll total. **Notes to check** lists shifts with no client, hours that don't add up, notes it couldn't read, and names that look like a typo of another client ("Smtih" next to "Smith"). Tap **Edit note** to fix one; every fix goes in the **Edit log**. **Share PDF** adds an hours-by-client page, and **Share CSV** adds a third file, `…-hours-by-client.csv`.
+
 **Changing a PIN or deactivating someone:** **Admin → Employees → Edit**. Deactivated people can't clock in; their past hours stay in the timesheets.
 
 **More admins:** **Admin → Settings → Admins → Add admin**. Each admin has their own PIN, so the edit log shows who did what.
@@ -306,6 +315,7 @@ These rules are tested in [`supabase/functions/_shared/hours.test.ts`](supabase/
 | Admin PIN gives "DELETE requires a WHERE clause" | Run `supabase/migrations/20261219120000_admin_login_fix.sql` in the Supabase SQL Editor (step 2.3), then try the PIN again. |
 | "Switch to a different company?" | A setup link for another company was opened. Tap **Cancel and keep …** unless you meant to move this device. |
 | "That setup link didn't work" | Part of the link is missing. Copy the whole link again from **Admin → Settings**. |
+| No **Hours by client** switch in Settings | Run `supabase/migrations/20261221000000_client_hours.sql` in that company's Supabase SQL Editor (step 2.3). |
 | No **Add a note** button | Run `supabase/migrations/20261219000000_punch_notes.sql` in the Supabase SQL Editor (step 2.3). The button appears within a minute. |
 | A punch "needs admin" | The server refused it (e.g. the tablet's clock was far off). **Admin → Now → This tablet** shows it, with Retry and Discard. |
 
@@ -324,6 +334,8 @@ npm run build                # app in dist/, plus dist/pay-report.js (the functi
 |---|---|
 | `supabase/migrations/…_timeclock.sql` | Tables, access rules, kiosk and admin functions |
 | `supabase/migrations/…_punch_notes.sql` | Work notes on punches |
+| `supabase/migrations/…_client_hours.sql` | Hours-by-client setting, fixing notes |
+| `supabase/functions/_shared/clients.ts` | Reads clients and hours from notes |
 | `supabase/schedule.sql` | Optional daily pg_cron job that calls the function |
 | `supabase/functions/_shared/` | Hours engine, pay periods, time zones, timesheet (CSV/Sheet/PDF), Google client. Shared by the app and the function. |
 | `supabase/functions/pay-report/index.ts` | The optional Edge Function (Google Sheet) |

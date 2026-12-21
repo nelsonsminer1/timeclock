@@ -7,6 +7,7 @@ import { Button, ErrorText } from '../components/ui.tsx';
 import { adminApi, friendly, type ServerPunch } from '../lib/api.ts';
 import { useKiosk } from '../lib/kiosk.tsx';
 import { Section, useAdmin } from './Admin.tsx';
+import { NoteEditor, type NoteTarget } from './NoteEditor.tsx';
 import { PunchEditor } from './PunchEditor.tsx';
 
 /** The anchor to use; until one is set, periods start on this week's Monday. */
@@ -59,6 +60,7 @@ export function Punches({ initialEmployee }: { initialEmployee: string | null })
   const punches = loaded?.key === key ? loaded.list : null;
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [noteFor, setNoteFor] = useState<NoteTarget | null>(null);
   const employee = overview.employees.find((e) => e.id === employeeId);
 
   const load = useCallback(async () => {
@@ -126,12 +128,25 @@ export function Punches({ initialEmployee }: { initialEmployee: string | null })
                 full={(id) => byId.get(id)}
                 onEdit={(p) => setEditing({ punch: p, kind: p.kind, at: Date.parse(p.at) })}
                 onAdd={(kind, at) => setEditing({ kind, at, reason: kind === 'out' ? 'Forgot to clock out' : 'Forgot to clock in' })}
+                onEditNote={
+                  s.client_hours !== undefined
+                    ? () =>
+                        setNoteFor({
+                          title: `${employee.name}, ${formatDay((sh.inPunch ?? sh.outPunch)!.at, tz)}`,
+                          inPunchId: sh.inPunch?.id ?? null,
+                          outPunchId: sh.outPunch?.id ?? null,
+                          inNote: sh.inPunch?.note ?? null,
+                          outNote: sh.outPunch?.note ?? null
+                        })
+                    : undefined
+                }
               />
             ))}
           </ul>
         )}
       </Section>
 
+      {noteFor && <NoteEditor target={noteFor} onClose={() => setNoteFor(null)} onSaved={() => void load()} />}
       {editing && (
         <PunchEditor
           employeeId={employee.id}
@@ -177,7 +192,8 @@ function ShiftCard({
   maxShift,
   full,
   onEdit,
-  onAdd
+  onAdd,
+  onEditNote
 }: {
   shift: Shift;
   tz: string;
@@ -185,6 +201,7 @@ function ShiftCard({
   full: (id: string) => ServerPunch | undefined;
   onEdit: (p: ServerPunch) => void;
   onAdd: (kind: 'in' | 'out', at: number) => void;
+  onEditNote?: () => void;
 }) {
   const first = (shift.inPunch ?? shift.outPunch)!;
   const crosses = shift.inPunch && shift.outPunch && localDate(shift.inPunch.at, tz) !== localDate(shift.outPunch.at, tz);
@@ -217,11 +234,24 @@ function ShiftCard({
         </span>
         <span className="num text-2xl font-bold">{formatHundredths(toHundredths(shift.countedMs))} h</span>
       </div>
-      {workNotes(shift) && (
-        <p className="mt-2 text-[0.95rem] break-words text-white/80">
-          <span className="mr-2 text-sm font-semibold text-white/45">Worked on</span>
-          {workNotes(shift)}
-        </p>
+      {(workNotes(shift) || onEditNote) && (
+        <div className="mt-2 flex items-start justify-between gap-3">
+          <p className="min-w-0 text-[0.95rem] break-words text-white/80">
+            {workNotes(shift) ? (
+              <>
+                <span className="mr-2 text-sm font-semibold text-white/45">Worked on</span>
+                {workNotes(shift)}
+              </>
+            ) : (
+              <span className="text-sm text-white/40">No note</span>
+            )}
+          </p>
+          {onEditNote && (
+            <button type="button" onClick={onEditNote} className="min-h-9 shrink-0 rounded-lg px-3 text-sm font-semibold text-white/60 hover:bg-white/10 hover:text-white">
+              Edit note
+            </button>
+          )}
+        </div>
       )}
       {shift.flag && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

@@ -1,11 +1,27 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { formatHundredths } from '../../supabase/functions/_shared/hours.ts';
-import { buildReport, FLAG_LABEL, fileBase, periodLabel, shiftsCsv, summaryCsv, summaryPdf, weekLabel, type Report, type ShiftLine } from '../../supabase/functions/_shared/report.ts';
+import {
+  buildReport,
+  clientsCsv,
+  FLAG_LABEL,
+  fileBase,
+  NOT_GIVEN,
+  periodLabel,
+  shiftsCsv,
+  summaryCsv,
+  summaryPdf,
+  weekLabel,
+  type ClientReport,
+  type EmployeeHours,
+  type Report,
+  type ShiftLine
+} from '../../supabase/functions/_shared/report.ts';
 import { formatDate, formatDay, formatDayTime, MS_DAY, zonedToUtc } from '../../supabase/functions/_shared/time.ts';
 import { Button, ErrorText } from '../components/ui.tsx';
 import { adminApi, friendly, type ReportRun, type RunReportResult } from '../lib/api.ts';
 import { shareFiles } from '../lib/share.ts';
 import { Section, useAdmin } from './Admin.tsx';
+import { NoteEditor, type NoteTarget } from './NoteEditor.tsx';
 import { PeriodNav, usePeriodPicker } from './Punches.tsx';
 
 const FLAGS = new Set(Object.values(FLAG_LABEL));
@@ -22,6 +38,8 @@ export function Timesheets() {
   const [error, setError] = useState<string | null>(null);
   const [shared, setShared] = useState<string | null>(null);
   const [who, setWho] = useState<string>('all');
+  const [version, setVersion] = useState(0); // bumped after a note is fixed
+  const [editing, setEditing] = useState<NoteTarget | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -41,7 +59,8 @@ export function Timesheets() {
             punches: punches.map((p) => ({ id: p.id, employeeId: p.employee_id, kind: p.kind, at: Date.parse(p.at), note: p.note ?? null })),
             nowMs: Date.now(),
             maxShiftHours: s.max_shift_hours,
-            overtimeAfterHours: Number(s.overtime_after_hours)
+            overtimeAfterHours: Number(s.overtime_after_hours),
+            clientHours: s.client_hours === true
           })
         );
       } catch (e) {
@@ -51,7 +70,7 @@ export function Timesheets() {
     return () => {
       stale = true;
     };
-  }, [period, run, token, overview.employees, s.company_name, s.max_shift_hours, s.overtime_after_hours, tz]);
+  }, [period, run, token, overview.employees, s.company_name, s.max_shift_hours, s.overtime_after_hours, s.client_hours, tz, version]);
 
   const shiftsBy = useMemo(() => {
     const m = new Map<string, ShiftLine[]>();
@@ -74,11 +93,12 @@ export function Timesheets() {
         ? [new File([summaryPdf(report) as BlobPart], `${base}.pdf`, { type: 'application/pdf' })]
         : [
             new File([summaryCsv(report)], `${base}-summary.csv`, { type: 'text/csv' }),
-            new File([shiftsCsv(report)], `${base}-clock-ins-and-outs.csv`, { type: 'text/csv' })
+            new File([shiftsCsv(report)], `${base}-clock-ins-and-outs.csv`, { type: 'text/csv' }),
+            ...(report.clients ? [new File([clientsCsv(report)], `${base}-hours-by-client.csv`, { type: 'text/csv' })] : [])
           ];
     try {
       const outcome = await shareFiles(files, `Timesheets ${periodLabel(report.period)}`);
-      if (outcome === 'downloaded') setShared(`Downloaded ${files.map((f) => f.name).join(' and ')}.`);
+      if (outcome === 'downloaded') setShared(`Downloaded ${files.map((f) => f.name).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`);
     } catch (e) {
       setError(friendly(e));
     }
@@ -169,6 +189,24 @@ export function Timesheets() {
           </>
         )}
       </Section>
+
+      {report?.clients && (
+        <ClientHours
+          c={report.clients}
+          tz={tz}
+          onEdit={(sh, problem) =>
+            setEditing({
+              title: `${sh.name}, ${formatDay(zonedToUtc(sh.date, '12:00', tz), tz)} (${sh.clockIn} – ${sh.clockOut})`,
+              problem,
+              inPunchId: sh.inPunchId,
+              outPunchId: sh.outPunchId,
+              inNote: sh.inNote,
+              outNote: sh.outNote
+            })
+          }
+        />
+      )}
+      {editing && <NoteEditor target={editing} onClose={() => setEditing(null)} onSaved={() => setVersion((v) => v + 1)} />}
 
       <Section
         title="Clock-ins and clock-outs"
@@ -331,6 +369,88 @@ function GoogleSheet({ periodStart }: { periodStart: string }) {
             </li>
           ))}
         </ul>
+      )}
+    </Section>
+  );
+}
+
+/** Each client's hours for the pay period, who worked them, and the notes to check. */
+function ClientHours({ c, tz, onEdit }: { c: ClientReport; tz: string; onEdit: (sh: ShiftLine, problem: string) => void }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (k: string) =>
+    setOpen((o) => {
+      const n = new Set(o);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+  const row = (key: string, name: string, hours: number, by: EmployeeHours[], muted = false) => (
+    <Fragment key={key}>
+      <tr className="border-t border-white/10">
+        <td className="px-4 py-3">
+          <button type="button" className={`min-h-9 text-left font-semibold ${muted ? 'text-white/60' : ''}`} onClick={() => toggle(key)} aria-expanded={open.has(key)}>
+            <span className="mr-2 inline-block w-3 text-white/40" aria-hidden>{open.has(key) ? '▾' : '▸'}</span>
+            {name}
+          </button>
+        </td>
+        <td className="px-4 py-3 text-right font-bold">{formatHundredths(hours)}</td>
+      </tr>
+      {open.has(key) &&
+        by.map((e) => (
+          <tr key={e.employeeId} className="text-white/70">
+            <td className="py-1.5 pr-4 pl-12">{e.name}</td>
+            <td className="px-4 py-1.5 text-right">{formatHundredths(e.hours)}</td>
+          </tr>
+        ))}
+    </Fragment>
+  );
+  return (
+    <Section title="Hours by client">
+      <p className="mb-3 text-white/60">From the clients and hours your team writes in their notes. Tap a client to see who worked on it.</p>
+      <div className="overflow-x-auto rounded-2xl bg-white/5">
+        <table className="w-full text-left">
+          <thead className="text-sm text-white/60">
+            <tr>
+              <th className="px-4 py-3">Client</th>
+              <th className="px-4 py-3 text-right">Hours</th>
+            </tr>
+          </thead>
+          <tbody className="num">
+            {c.rows.length === 0 && (
+              <tr>
+                <td colSpan={2} className="px-4 py-3 text-white/60">
+                  No client hours in the notes yet.
+                </td>
+              </tr>
+            )}
+            {c.rows.map((r) => row(r.key, r.name, r.hours, r.byEmployee))}
+            {c.unassigned > 0 && row('__none', NOT_GIVEN, c.unassigned, c.unassignedBy, true)}
+            <tr className="border-t-2 border-white/30 font-bold">
+              <td className="px-4 py-3">Total (same as payroll)</td>
+              <td className="px-4 py-3 text-right">{formatHundredths(c.total)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {c.checks.length > 0 && (
+        <div className="mt-5 rounded-2xl bg-amber-400/10 p-4">
+          <h3 className="mb-1 font-bold text-amber-100">Notes to check ({c.checks.length})</h3>
+          <p className="mb-3 text-sm text-amber-50/70">Fix the note so the hours go to the right client. Each fix is saved in the edit log.</p>
+          <ul className="space-y-3">
+            {c.checks.map((ch, i) => (
+              <li key={i} className="flex flex-wrap items-start justify-between gap-3 border-t border-amber-200/10 pt-3 first:border-0 first:pt-0">
+                <div className="min-w-0 flex-1">
+                  <p className="text-amber-50">
+                    <b>{ch.shift.name}</b>, {formatDay(zonedToUtc(ch.shift.date, '12:00', tz), tz)} · {formatHundredths(ch.shift.hours)} h
+                  </p>
+                  <p className="text-sm text-amber-100">{ch.problem}</p>
+                  <p className="mt-1 text-sm break-words text-white/70">{ch.shift.workNotes ? `“${ch.shift.workNotes}”` : 'No note'}</p>
+                </div>
+                {(ch.shift.inPunchId || ch.shift.outPunchId) && <Button onClick={() => onEdit(ch.shift, ch.problem)}>Edit note</Button>}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </Section>
   );

@@ -106,8 +106,8 @@ export function TouchKeyboard({ value, onChange, max }: { value: string; onChang
         </div>
       ))}
       <div className="flex gap-2 short:gap-1.5">
-        <button type="button" className={`${key} flex-[0_0_18%] bg-white/10`} onClick={() => type('!')}>
-          !
+        <button type="button" className={`${key} flex-[0_0_18%] bg-white/10`} onClick={() => type(':')}>
+          :
         </button>
         <button type="button" aria-label="Space" className={`${key} bg-white/10 text-lg text-white/50`} onClick={() => type(' ')}>
           space

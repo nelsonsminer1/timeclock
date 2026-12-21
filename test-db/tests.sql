@@ -243,3 +243,36 @@ do $$ begin
   assert (select length(note) from public.punches where id = '10000000-0000-0000-0000-000000000003') = 500;
   assert (select note from public.punches where id = '10000000-0000-0000-0000-000000000004') is null;
 end $$;
+
+-- Hours by client: the setting, and fixing a note with the edit log
+set role authenticated;
+do $do$ begin perform set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', false); end $do$;
+do $$
+declare
+  t text;
+  p jsonb;
+begin
+  t := public.admin_login('13579')->>'token';
+  assert t is not null, 'admin signs in';
+  assert not (public.kiosk_snapshot()->'settings'->>'client_hours')::boolean, 'off by default';
+  perform public.admin_save_settings(t, '{"client_hours": true}');
+  assert (public.kiosk_snapshot()->'settings'->>'client_hours')::boolean, 'kiosk is told to ask for client hours';
+  assert (public.admin_overview(t)->'settings'->>'client_hours')::boolean;
+  perform public.admin_save_settings(t, '{"company_name": "Acme"}');
+  assert (public.kiosk_snapshot()->'settings'->>'client_hours')::boolean, 'other saves keep it';
+
+  perform test.raises(format('select public.admin_edit_note(%L, %L, %L, %L)', t, '10000000-0000-0000-0000-000000000002', 'Smith 8h', ''), 'reason_required');
+  perform test.raises(format('select public.admin_edit_note(%L, %L, %L, %L)', t, gen_random_uuid(), 'x', 'typo'), 'not_found');
+  p := public.admin_edit_note(t, '10000000-0000-0000-0000-000000000002', '  Smith 8 hrs  ', 'Client name was misspelled');
+  assert p->>'note' = 'Smith 8 hrs', p::text;
+  assert exists (select 1 from jsonb_array_elements(public.admin_audit(t, 10)) x
+                  where x->>'action' = 'note_edited' and x->'details'->'before'->>'note' = 'Fixed the front door lock'
+                    and x->'details'->'after'->>'note' = 'Smith 8 hrs' and x->>'reason' = 'Client name was misspelled'), 'note fix is logged';
+  perform test.raises(format('select public.admin_edit_note(%L, %L, %L, %L)', 'not-a-token', '10000000-0000-0000-0000-000000000002', 'x', 'y'), 'admin_session_expired');
+end $$;
+reset role;
+set role anon;
+do $$ begin
+  perform test.raises('select public.admin_edit_note(''x'', gen_random_uuid(), ''x'', ''y'')', 'permission denied');
+end $$;
+reset role;

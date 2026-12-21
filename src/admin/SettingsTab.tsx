@@ -20,8 +20,10 @@ export function SettingsTab() {
     time_zone: s.time_zone,
     period_anchor: s.period_anchor ?? '',
     max_shift_hours: s.max_shift_hours,
-    sheet_id: s.sheet_id ?? ''
+    sheet_id: s.sheet_id ?? '',
+    client_hours: s.client_hours === true
   });
+  const clientHoursReady = s.client_hours !== undefined; // the database update has been run
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -38,7 +40,8 @@ export function SettingsTab() {
     if (form.period_anchor && !isDateString(form.period_anchor)) return setError('Pick the pay period start date.');
     setBusy(true);
     try {
-      await run(adminApi.saveSettings(token, { ...form, period_anchor: form.period_anchor || null }));
+      const { client_hours, ...rest } = form;
+      await run(adminApi.saveSettings(token, { ...rest, period_anchor: form.period_anchor || null, ...(clientHoursReady ? { client_hours } : {}) }));
       await reload();
       await kiosk.refresh();
       setSaved(true);
@@ -84,6 +87,18 @@ export function SettingsTab() {
               ))}
             </select>
           </Field>
+          {clientHoursReady ? (
+            <Toggle
+              checked={form.client_hours}
+              onChange={(v) => set('client_hours', v)}
+              label="Hours by client"
+              hint="Employees write the client and their hours in the note (“Smith 3 hrs, Jones 7-11”). Timesheets then add up each client’s hours."
+            />
+          ) : (
+            <p className="rounded-xl bg-white/5 px-4 py-3 text-sm text-white/60">
+              <b className="text-white/80">Hours by client:</b> run <code>supabase/migrations/20261221000000_client_hours.sql</code> in this company’s Supabase SQL Editor to turn this on.
+            </p>
+          )}
           <Field
             label="Google Sheet (optional)"
             hint="Leave this empty to keep timesheets on the tablet only. To also copy each pay period to a Google Sheet (one tab per period), follow the optional Google Sheet steps in the README and paste the sheet’s link here."

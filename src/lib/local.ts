@@ -25,6 +25,8 @@ export interface KioskSettings {
   max_shift_hours: number;
   /** True once the database has the work-notes update. */
   notes?: boolean;
+  /** Ask for the client and hours in the note. */
+  client_hours?: boolean;
 }
 
 export interface Snapshot {

@@ -18,6 +18,8 @@ export interface JobSettings {
   maxShiftHours: number;
   overtimeAfterHours: number;
   sheetId: string | null;
+  /** Add a "Hours by client" section (from the work notes). */
+  clientHours?: boolean;
 }
 
 export interface PriorRuns {
@@ -102,7 +104,8 @@ export async function runPayReport(deps: JobDeps, req: JobRequest): Promise<JobR
     punches,
     nowMs: now,
     maxShiftHours: settings.maxShiftHours,
-    overtimeAfterHours: settings.overtimeAfterHours
+    overtimeAfterHours: settings.overtimeAfterHours,
+    clientHours: settings.clientHours
   });
 
   let sheet: string;

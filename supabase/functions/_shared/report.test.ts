@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Punch } from './hours.ts';
 import { periodForDate } from './period.ts';
-import { buildReport, csvField, sheetRows, sheetTabName, shiftsCsv, summaryCsv, summaryPdf } from './report.ts';
+import { buildReport, clientsCsv, csvField, sheetRows, sheetTabName, shiftsCsv, summaryCsv, summaryPdf } from './report.ts';
 import { zonedToUtc } from './time.ts';
 
 const TZ = 'America/New_York';
@@ -143,5 +143,92 @@ describe('summaryPdf', () => {
     const r = buildReport({ companyName: 'Big', timeZone: TZ, period, employees, punches: [], nowMs: at('2026-12-28', '06:15'), maxShiftHours: 16 });
     const text = new TextDecoder('latin1').decode(summaryPdf(r));
     expect(text).toMatch(/\/Count [23]/);
+  });
+});
+
+describe('hours by client', () => {
+  const noted = (e: string, d: string, from: string, to: string, inNote: string | null, outNote: string | null) => {
+    const [a, b] = shift(e, d, from, to);
+    return [{ ...a, note: inNote }, { ...b, note: outNote }];
+  };
+  const build = (clientHours: boolean) =>
+    buildReport({
+      companyName: 'Shop',
+      timeZone: TZ,
+      period,
+      employees: [
+        { id: 'ana', name: 'Ana Lee', active: true },
+        { id: 'ben', name: 'Ben Ortiz', active: true }
+      ],
+      punches: [
+        ...noted('ana', '2026-12-14', '07:00', '15:00', null, 'Smith 7-11, Jones 11-3'),
+        ...noted('ana', '2026-12-15', '07:00', '15:00', 'Smith', null),
+        ...noted('ben', '2026-12-14', '08:00', '16:00', 'Jones 5 hrs', 'smiths 3h'),
+        ...noted('ben', '2026-12-15', '08:00', '16:00', null, 'Smtih 8h'),
+        ...noted('ben', '2026-12-16', '08:00', '16:00', null, 'Jones 2h'),
+        ...noted('ben', '2026-12-17', '08:00', '12:00', null, null)
+      ],
+      nowMs: at('2026-12-28', '06:15'),
+      maxShiftHours: 16,
+      clientHours
+    });
+
+  it('is left out unless turned on', () => {
+    expect(build(false).clients).toBeUndefined();
+  });
+
+  it('adds up each client across employees, and matches the payroll total', () => {
+    const r = build(true);
+    const c = r.clients!;
+    expect(c.rows.map((x) => [x.name, x.hours])).toEqual([
+      ['Jones', 1100],
+      ['Smith', 1500],
+      ['Smtih', 800]
+    ]);
+    expect(c.rows.find((x) => x.name === 'Smith')!.byEmployee.map((e) => [e.name, e.hours])).toEqual([
+      ['Ana Lee', 1200],
+      ['Ben Ortiz', 300]
+    ]);
+    expect(c.unassigned).toBe(600 + 400);
+    expect(c.total).toBe(r.totals.total);
+  });
+
+  it('lists the notes to check, including a likely typo', () => {
+    const problems = build(true).clients!.checks.map((ch) => [ch.shift.name, ch.shift.date, ch.problem]);
+    expect(problems).toEqual([
+      ['Ben Ortiz', '2026-12-15', '“Smtih” looks like “Smith”'],
+      ['Ben Ortiz', '2026-12-16', '6 h not given to a client (note adds up to 2 h, shift is 8 h)'],
+      ['Ben Ortiz', '2026-12-17', 'No note, so no client']
+    ]);
+  });
+
+  it('goes into the clients CSV, the sheet and the PDF', async () => {
+    const r = build(true);
+    const lines = clientsCsv(r).trim().split('\r\n');
+    expect(lines[0]).toBe('Client,Employee,Hours');
+    expect(lines).toContain('Smith,All employees,15.00');
+    expect(lines).toContain('Smith,Ana Lee,12.00');
+    expect(lines).toContain('Not given to a client,All employees,10.00');
+    expect(lines[lines.length - 1]).toBe(`Total,All employees,${(r.totals.total / 100).toFixed(2)}`);
+    expect(sheetRows(r).some((x) => x[0] === 'Hours by client')).toBe(true);
+
+    const { execFileSync } = await import('node:child_process');
+    const { writeFileSync, mkdtempSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const file = join(mkdtempSync(join(tmpdir(), 'pdf-')), 'c.pdf');
+    writeFileSync(file, summaryPdf(r));
+    let out = '';
+    try {
+      out = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw e;
+    }
+    expect(out).toContain('Hours by client');
+    expect(out).toMatch(/Smith\s+15\.00 h/);
+    expect(out).toMatch(/Ana Lee\s+12\.00 h/);
+    expect(out).toContain('Notes to check (3)');
+    expect(out).toContain('“Smtih” looks like “Smith”');
   });
 });

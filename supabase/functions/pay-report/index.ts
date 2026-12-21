@@ -97,7 +97,8 @@ Deno.serve(async (req) => {
         periodAnchor: data.period_anchor,
         maxShiftHours: data.max_shift_hours,
         overtimeAfterHours: Number(data.overtime_after_hours),
-        sheetId: data.sheet_id ? spreadsheetIdFrom(data.sheet_id) : null
+        sheetId: data.sheet_id ? spreadsheetIdFrom(data.sheet_id) : null,
+        clientHours: data.client_hours === true
       };
     },
     async loadEmployees() {

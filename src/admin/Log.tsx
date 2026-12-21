@@ -13,6 +13,7 @@ const SETTING_NAMES: Record<string, string> = {
   period_anchor: 'pay period start',
   max_shift_hours: 'max shift hours',
   sheet_id: 'Google Sheet',
+  client_hours: 'hours by client',
   overtime_after_hours: 'overtime after'
 };
 
@@ -31,6 +32,10 @@ export function describeAudit(e: AuditEntry, tz: string): string {
         return `Changed ${who}’s clock-${String(after?.kind)} from ${formatDayTime(b, tz)} to ${to}`;
       }
       return `Changed ${who}’s ${punchText(before, tz)} to ${punchText(after, tz)}`;
+    }
+    case 'note_edited': {
+      const q = (v: unknown) => (v ? `“${String(v)}”` : '(none)');
+      return `Changed ${who}’s note on the ${punchText(after, tz)}: ${q(before?.note)} → ${q(after?.note)}`;
     }
     case 'punch_deleted':
       return `Deleted ${who}’s ${punchText(before, tz)}`;

@@ -156,6 +156,8 @@ export interface Settings {
   max_shift_hours: number;
   overtime_after_hours: number;
   sheet_id: string | null;
+  /** Missing until the client-hours database update is run. */
+  client_hours?: boolean;
   updated_at: string;
 }
 
@@ -212,6 +214,8 @@ export const adminApi = {
     rpc<ServerPunch>('admin_add_punch', { p_token: token, p_employee: employeeId, p_kind: kind, p_at: iso(atMs), p_reason: reason }),
   editPunch: (token: string, id: string, kind: 'in' | 'out', atMs: number, reason: string) =>
     rpc<ServerPunch>('admin_edit_punch', { p_token: token, p_id: id, p_kind: kind, p_at: iso(atMs), p_reason: reason }),
+  editNote: (token: string, id: string, note: string, reason: string) =>
+    rpc<ServerPunch>('admin_edit_note', { p_token: token, p_id: id, p_note: note, p_reason: reason }),
   deletePunch: (token: string, id: string, reason: string) => rpc<void>('admin_delete_punch', { p_token: token, p_id: id, p_reason: reason }),
   audit: (token: string, limit = 200) => rpc<AuditEntry[]>('admin_audit', { p_token: token, p_limit: limit }),
   saveSettings: (token: string, s: Partial<Settings>) => rpc<Settings>('admin_save_settings', { p_token: token, p_settings: s }),
